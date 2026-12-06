@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foam CNC Control</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1c1f25;
+    --panel-2: #23272e;
+    --line: #2f343d;
+    --text: #e6e8eb;
+    --muted: #8b929c;
+    --accent: #4da3ff;
+    --ok: #3fb67a;
+    --warn: #e0a33a;
+    --bad: #e5484d;
+    --radius: 10px;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel-2);
+    border-radius: 8px; padding: 6px 12px; }
+  button:hover:not(:disabled) { border-color: #48505c; background: #2a2f37; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  input, select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border-radius: 99px; background: var(--panel-2); color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.ok .dot { background: var(--ok); } .pill.ok { color: var(--text); }
+  .pill.warn .dot { background: var(--warn); } .pill.warn { color: var(--warn); }
+  .pill.bad .dot { background: var(--bad); } .pill.bad { color: var(--bad); }
+  .spacer { flex: 1; }
+  #stopBtn { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 700;
+    padding: 9px 26px; letter-spacing: 1px; }
+  #stopBtn:hover { background: #f05a5f; }
+  #enableBtn.on { border-color: var(--ok); color: var(--ok); }
+
+  #banner { display: none; margin: 14px 20px 0; padding: 10px 14px; border-radius: var(--radius);
+    background: rgba(224,163,58,.12); border: 1px solid rgba(224,163,58,.4); color: #f0c878; }
+  #banner.show { display: flex; gap: 12px; align-items: center; }
+  #banner button { margin-left: auto; padding: 3px 10px; }
+
+  main { padding: 16px 20px 24px; display: grid; gap: 16px;
+    grid-template-columns: repeat(3, minmax(250px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .axis-head { display: flex; align-items: baseline; gap: 10px; }
+  .axis-letter { font-size: 26px; font-weight: 700; }
+  .axis-sub { color: var(--muted); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; min-height: 22px; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--panel-2); color: var(--muted); }
+  .chip.moving { background: rgba(77,163,255,.15); color: var(--accent); }
+  .chip.hit { background: rgba(229,72,77,.18); color: #ff8d90; font-weight: 600; }
+  .chip.homed { background: rgba(63,182,122,.15); color: var(--ok); }
+
+  .readout { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 34px;
+    font-weight: 600; margin: 6px 0 0; letter-spacing: -.5px; }
+  .readout .unit { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .steps { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+  .travel { color: var(--muted); font-size: 12px; margin: 2px 0 14px; min-height: 18px; }
+  .travel b { color: var(--text); font-weight: 500; font-family: var(--mono); }
+  .lockNote { color: var(--warn); font-size: 12px; min-height: 0; }
+
+  .jog { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .jog button { padding: 16px 0; font-size: 16px; font-weight: 600; user-select: none; touch-action: none; }
+  .jog button.active { background: var(--accent); border-color: var(--accent); color: #06121f; }
+  .jog small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+  .jog button.active small { color: #06121f; }
+
+  .row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .row > input { width: 0; flex: 1; font-family: var(--mono); }
+  .label { color: var(--muted); font-size: 12px; margin: 10px 0 6px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: 1; }
+  .seg button { border: 0; border-radius: 0; flex: 1; padding: 5px 0; background: transparent;
+    font-family: var(--mono); font-size: 12px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.sel { background: var(--panel-2); color: var(--accent); }
+
+  .wide { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: 1.1fr 1fr; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
+    margin: 0 0 12px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 0 6px 6px 0; }
+  td { padding: 3px 6px 3px 0; }
+  td input { width: 100%; font-family: var(--mono); }
+  td:first-child { font-weight: 700; width: 28px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+  .speed-row { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .speed-row input[type=range] { flex: 1; accent-color: var(--accent); padding: 0; border: 0; }
+  #speedVal { font-family: var(--mono); width: 46px; text-align: right; }
+
+  #log { height: 210px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font: 12px/1.5 var(--mono); }
+  #log .e { color: #ff8d90; } #log .i { color: var(--text); } #log .s { color: var(--muted); }
+  #log .t { color: #59606b; margin-right: 8px; }
+  #log .tx { color: var(--accent); }
+  .keys { color: var(--muted); font-size: 12px; margin-top: 12px; line-height: 1.9; }
+  kbd { font: 11px var(--mono); background: var(--panel-2); border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--text); }
+
+  .job { grid-column: 1 / -1; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .job h2 { margin: 0; }
+  .stages { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .stage { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--panel-2); color: var(--muted); }
+  .stage.done { color: var(--ok); }
+  .stage.now { background: rgba(77,163,255,.15); color: var(--accent); font-weight: 600; }
+  .stage.err { background: rgba(229,72,77,.18); color: #ff8d90; font-weight: 600; }
+  #jobText { flex-basis: 100%; color: var(--muted); font-size: 13px; }
+  #jobText.err { color: #ff8d90; }
+  #confirmBtn { background: var(--ok); border-color: var(--ok); color: #06121f; font-weight: 600; }
+  .margin-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .margin-row input { width: 80px; font-family: var(--mono); }
+
+  .slicer { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(280px, 1fr) 1.2fr; gap: 20px; }
+  .form { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; }
+  .form label { color: var(--muted); font-size: 13px; }
+  .form input[type=number] { width: 100px; font-family: var(--mono); }
+  .form .inline { display: flex; gap: 10px; align-items: center; }
+  .form input[type=file] { border: 0; padding: 0; font-size: 12px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  #cutBtn { background: var(--warn); border-color: var(--warn); color: #1a1205; font-weight: 700; }
+  .preview { display: flex; gap: 16px; align-items: flex-start; }
+  .preview svg { width: 240px; flex: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  .stats { font-size: 13px; line-height: 1.8; }
+  .stats b { font-family: var(--mono); font-weight: 500; }
+  .stats .warn { color: var(--warn); }
+  .stats .err { color: #ff8d90; }
+  .empty { color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 900px) {
+    .slicer { grid-template-columns: 1fr; }
+    main { grid-template-columns: 1fr; }
+    .wide { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>RAS455 Foam CNC</h1>
+  <span id="connPill" class="pill"><span class="dot"></span><span id="connText">connecting…</span></span>
+  <select id="portSel" title="Serial port"></select>
+  <button id="connectBtn">Connect</button>
+  <span class="spacer"></span>
+  <button id="enableBtn" title="Drivers turn on automatically when a move starts. Disable to let the motors spin freely.">Drivers off</button>
+  <button id="stopBtn" title="Stop all motion now (Space / Esc)">STOP</button>
+</header>
+
+<div id="banner"><span id="bannerText"></span><button id="bannerClose">Dismiss</button></div>
+
+<main>
+  <section class="card job">
+    <h2>Job</h2>
+    <div class="stages" id="stages"></div>
+    <button id="jobStart">Start: home &amp; load</button>
+    <button id="confirmBtn" hidden>Stock placed</button>
+    <button id="cutBtn" hidden>Start cutting</button>
+    <button id="jobAbort" hidden>Abort</button>
+    <div id="jobText"></div>
+  </section>
+
+  <section class="card slicer">
+    <div>
+      <h2>Slicer</h2>
+      <div class="form">
+        <label for="stlFile">STL</label><input id="stlFile" type="file" accept=".stl">
+        <label for="units">Model units</label>
+        <select id="units"><option value="mm">mm</option><option value="in">inches</option><option value="cm">cm</option></select>
+        <label for="scale">Scale</label>
+        <div class="inline"><input id="scale" type="number" value="1" min="0.01" step="any">
+          <label><input id="fit" type="checkbox"> fit to stock</label></div>
+        <label for="passes">Passes</label>
+        <div class="inline"><select id="passes"></select><span class="hint" style="margin:0" id="passHint"></span></div>
+        <label for="kerf">Kerf (in)</label><input id="kerf" type="number" value="0.03" min="0" max="0.25" step="0.005">
+        <label for="offcut">Offcut pauses</label>
+        <label><input id="offcut" type="checkbox" checked> pause after passes that free a big piece</label>
+      </div>
+      <div class="btns">
+        <button id="sliceBtn">Slice</button>
+        <button id="gcodeBtn" type="button">Load G-code…</button>
+        <input id="gcodeFile" type="file" accept=".gcode,.nc,.txt" hidden>
+        <a id="dlLink" href="/api/program.gcode" hidden><button type="button">Download G-code</button></a>
+      </div>
+      <p class="hint">The part is placed in the top 4 in of the 6 in cube (the wire can't reach the bottom 2 in) and centred on the plate. Its spin axis must be the model's Z axis. The stock may sit up to 0.5 in off-centre, so parts up to 5 in across are safe.</p>
+    </div>
+    <div class="preview">
+      <svg id="pv" viewBox="-4.2 -0.6 8.4 7.4"></svg>
+      <div class="stats" id="stats"><span class="empty">Slice an STL or load a G-code file to see it here.</span></div>
+    </div>
+  </section>
+
+  <div id="axes" style="display: contents"></div>
+
+  <section class="wide">
+    <div class="card">
+      <h2>Speed &amp; axis settings</h2>
+      <div class="speed-row">
+        <span>Speed</span>
+        <input id="speed" type="range" min="10" max="100" step="5" value="50">
+        <span id="speedVal">50%</span>
+      </div>
+      <table>
+        <thead><tr><th></th><th>Unit</th><th>Steps / unit</th><th>Max speed (unit/s)</th><th>Accel (unit/s²)</th></tr></thead>
+        <tbody id="settings"></tbody>
+      </table>
+      <div class="margin-row">
+        <span>Limit margin</span>
+        <input id="margin" type="number" min="0" max="500" step="1">
+        <span class="hint" style="margin:0">steps kept clear of both ends of X and Z</span>
+      </div>
+      <p class="hint">Steps / unit converts to mm or degrees. Count full steps × microstepping. For example, a 200-step motor at 1/16 microstepping on an 8 mm lead screw is 400 steps/mm. The firmware hard-caps speed at 200 steps/s for X and Z and 60 for A; anything above that runs at the cap. Settings are saved in this browser.</p>
+    </div>
+
+    <div class="card">
+      <h2>Console</h2>
+      <div id="log"></div>
+      <div class="row" style="margin-top: 8px">
+        <input id="rawCmd" placeholder="raw command, e.g. M X 200 300" spellcheck="false" autocomplete="off">
+        <button id="rawSend">Send</button>
+      </div>
+      <div class="keys">
+        Hold to jog: <kbd>←</kbd> <kbd>→</kbd> X &nbsp; <kbd>↓</kbd> <kbd>↑</kbd> Z &nbsp; <kbd>Q</kbd> <kbd>E</kbd> A&nbsp;·&nbsp;
+        <kbd>Space</kbd> / <kbd>Esc</kbd> stop all
+      </div>
+    </div>
+  </section>
+</main>
+
+<template id="axisTpl">
+  <div class="card axis">
+    <div class="axis-head">
+      <span class="axis-letter"></span><span class="axis-sub"></span>
+    </div>
+    <div class="chips">
+      <span class="chip state">idle</span>
+      <span class="chip limit"></span>
+      <span class="chip home"></span>
+    </div>
+    <div class="readout"><span class="pos">—</span><span class="unit"></span></div>
+    <div class="steps">— steps</div>
+    <div class="travel"></div>
+
+    <div class="jog">
+      <button class="jogNeg">− <small>hold</small></button>
+      <button class="jogPos">+ <small>hold</small></button>
+    </div>
+
+    <div class="label">Step move</div>
+    <div class="row">
+      <button class="stepNeg">−</button>
+      <div class="seg stepSizes"></div>
+      <button class="stepPos">+</button>
+    </div>
+
+    <div class="label">Go to position</div>
+    <div class="row">
+      <input class="goto" type="number" step="any" placeholder="0">
+      <button class="gotoBtn">Go</button>
+    </div>
+    <div class="row">
+      <button class="zeroBtn" style="flex:1" title="Call the current position 0">Set zero</button>
+      <button class="homeBtn" style="flex:1" title="Drive toward the − limit switch, back off, set 0">Home</button>
+    </div>
+    <div class="row measureRow">
+      <button class="measureBtn" style="flex:1"
+        title="With the axis at its far + end: home it and record the distance as max travel">Measure travel</button>
+    </div>
+    <div class="lockNote"></div>
+  </div>
+</template>
+
+<script>
+const AXES = [
+  { id: "X", sub: "linear", key: "x", limit: true,  keys: ["ArrowLeft", "ArrowRight"] },
+  { id: "Z", sub: "linear", key: "z", limit: true,  keys: ["ArrowDown", "ArrowUp"] },
+  { id: "A", sub: "rZ rotary", key: "a", limit: false, keys: ["q", "e"] },
+];
+const MODES = ["idle", "moving", "jogging", "homing"];
+const FW_MIN_SPEED = 1;
+const FW_CAP = { X: 200, Z: 200, A: 60 };   // must match MAX_SPEED_* in src/main.cpp
+
+// Calibrated 2026-12-04: X 100 steps = 0.91 in, Z 100 steps = 0.806 in,
+// A direct drive 200 steps/rev. Speeds default to the firmware caps.
+const DEFAULTS = {
+  X: { unit: "in",  spu: 100 / 0.91,  speed: 1.82, accel: 7.28 },
+  Z: { unit: "in",  spu: 100 / 0.806, speed: 1.61, accel: 6.45 },
+  A: { unit: "deg", spu: 200 / 360,   speed: 108,  accel: 1440 },
+};
+const STEP_SIZES = { in: [0.01, 0.1, 1, 5], deg: [1.8, 15, 90, 360] };
+const CFG_KEY = "cnc.cfg.v2";   // bumped when the calibration landed, so it replaces old settings
+let cfg = loadCfg();
+let speedPct = +(localStorage.getItem("cnc.speedPct") || 50);
+const stepSel = {};             // per axis: selected step size
+const jogs = {};                // per axis: {dir, timer}
+let state = { connected: false, status: {} };
+let logSeq = 0, lastBoot = null, lastNoteBoot = null, cfgSentForBoot = null, serverUp = true;
+
+const $ = (s, el = document) => el.querySelector(s);
+
+function loadCfg() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
+    const out = {};
+    for (const a of Object.keys(DEFAULTS)) out[a] = { ...DEFAULTS[a], ...(saved[a] || {}) };
+    return out;
+  } catch { return structuredClone(DEFAULTS); }
+}
+function saveCfg() { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
+
+// ---------- unit conversion ----------
+const toSteps = (ax, u) => Math.round(u * cfg[ax].spu);
+const toUnits = (ax, s) => s / cfg[ax].spu;
+function speedSteps(ax) {
+  const s = cfg[ax].speed * cfg[ax].spu * speedPct / 100;
+  return Math.round(Math.min(FW_CAP[ax], Math.max(FW_MIN_SPEED, s)));
+}
+function decimals(ax) {
+  const spu = cfg[ax].spu;
+  return spu === 1 ? 0 : spu < 1 ? 1 : spu < 10 ? 2 : 3;
+}
+function stepSizes(ax) {
+  return STEP_SIZES[cfg[ax].unit] || (cfg[ax].spu <= 1 ? [1, 10, 100, 1000] : [0.1, 1, 10, 100]);
+}
+
+// ---------- server calls ----------
+async function api(path, body) {
+  const opts = body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+async function send(...cmds) {
+  try { await api("/api/cmd", { cmds }); }
+  catch (e) { localLog("e", e.message); }
+}
+
+// ---------- build UI ----------
+function buildAxes() {
+  const host = $("#axes"), tpl = $("#axisTpl");
+  for (const a of AXES) {
+    const el = tpl.content.firstElementChild.cloneNode(true);
+    el.dataset.axis = a.id;
+    $(".axis-letter", el).textContent = a.id;
+    $(".axis-sub", el).textContent = a.sub;
+    if (!a.limit) {
+      for (const s of [".limit", ".home", ".homeBtn", ".measureRow", ".travel"]) $(s, el).remove();
+    }
+
+    for (const [sel, dir] of [[".jogNeg", -1], [".jogPos", 1]]) {
+      const b = $(sel, el);
+      b.addEventListener("pointerdown", e => { b.setPointerCapture(e.pointerId); startJog(a.id, dir); });
+      for (const ev of ["pointerup", "pointercancel", "lostpointercapture"])
+        b.addEventListener(ev, () => stopJog(a.id));
+    }
+    $(".stepNeg", el).onclick = () => stepMove(a.id, -1);
+    $(".stepPos", el).onclick = () => stepMove(a.id, 1);
+    $(".gotoBtn", el).onclick = () => goTo(a.id);
+    $(".goto", el).addEventListener("keydown", e => { if (e.key === "Enter") goTo(a.id); });
+    $(".zeroBtn", el).onclick = () => send(`P ${a.id} 0`);
+    const hb = $(".homeBtn", el);
+    if (hb) hb.onclick = () => send(`H ${a.id}`);
+    const mb = $(".measureBtn", el);
+    if (mb) mb.onclick = () => measure(a.id);
+    host.appendChild(el);
+    renderStepSizes(a.id);
+  }
+}
+
+function renderStepSizes(ax) {
+  const seg = $(`.axis[data-axis=${ax}] .stepSizes`);
+  const sizes = stepSizes(ax);
+  if (!sizes.includes(stepSel[ax])) stepSel[ax] = sizes[1];
+  seg.innerHTML = "";
+  for (const s of sizes) {
+    const b = document.createElement("button");
+    b.textContent = s;
+    b.className = s === stepSel[ax] ? "sel" : "";
+    b.onclick = () => { stepSel[ax] = s; renderStepSizes(ax); };
+    seg.appendChild(b);
+  }
+}
+
+function buildSettings() {
+  const tb = $("#settings");
+  tb.innerHTML = "";
+  for (const a of AXES) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${a.id}</td>` +
+      ["unit", "spu", "speed", "accel"].map(k =>
+        `<td><input data-k="${k}" ${k === "unit" ? 'maxlength="6"' : 'type="number" min="0" step="any"'}></td>`).join("");
+    for (const inp of tr.querySelectorAll("input")) {
+      const k = inp.dataset.k;
+      const v = cfg[a.id][k];
+      inp.value = typeof v === "number" ? +v.toFixed(4) : v;
+      inp.addEventListener("change", () => {
+        if (k === "unit") cfg[a.id].unit = inp.value.trim() || "steps";
+        else {
+          const v = parseFloat(inp.value);
+          if (!(v > 0)) { inp.value = cfg[a.id][k]; return; }
+          cfg[a.id][k] = v;
+        }
+        saveCfg();
+        renderStepSizes(a.id);
+        if (k === "accel" || k === "spu") pushAccel(a.id);
+        render();
+      });
+    }
+    tb.appendChild(tr);
+  }
+}
+
+function pushAccel(ax) {
+  const acc = Math.round(Math.min(50000, Math.max(10, cfg[ax].accel * cfg[ax].spu)));
+  return send(`C ${ax} ${acc}`);
+}
+
+// ---------- motion ----------
+function startJog(ax, dir) {
+  if (!state.connected || jobBusy()) return;
+  if (jogs[ax]) stopJog(ax);
+  const tick = () => send(`J ${ax} ${dir} ${speedSteps(ax)}`);
+  tick();
+  jogs[ax] = { dir, timer: setInterval(tick, 150) };
+  setJogButton(ax, dir, true);
+}
+function stopJog(ax) {
+  const j = jogs[ax];
+  if (!j) return;
+  clearInterval(j.timer);
+  delete jogs[ax];
+  setJogButton(ax, j.dir, false);
+  send(`J ${ax} 0`);
+}
+function stopAllJogs() { for (const ax of Object.keys(jogs)) stopJog(ax); }
+function setJogButton(ax, dir, on) {
+  $(`.axis[data-axis=${ax}] ${dir < 0 ? ".jogNeg" : ".jogPos"}`).classList.toggle("active", on);
+}
+function stepMove(ax, dir) {
+  const n = toSteps(ax, stepSel[ax] * dir);
+  if (n === 0) return localLog("e", `${ax}: step size is under one motor step`);
+  send(`M ${ax} ${n} ${speedSteps(ax)}`);
+}
+function goTo(ax) {
+  const inp = $(`.axis[data-axis=${ax}] .goto`);
+  const v = parseFloat(inp.value);
+  if (Number.isNaN(v)) return inp.focus();
+  send(`G ${ax} ${toSteps(ax, v)} ${speedSteps(ax)}`);
+}
+async function measure(ax) {
+  const ok = confirm(
+    `Measure ${ax} travel
+
+The ${ax} axis must be at its far + end right now. ` +
+    `It will drive to the ${ax}− limit switch, and the distance becomes ${ax}'s max travel ` +
+    `(a soft limit it won't move past).
+
+Start?`);
+  if (!ok) return;
+  try { await api("/api/measure", { axis: ax }); }
+  catch (e) { localLog("e", e.message); }
+}
+const STAGES = [
+  ["home_x", "Home X"], ["home_z", "Home Z"], ["to_load", "Load position"],
+  ["await_stock", "Place stock"], ["slicer", "Load part"], ["cutting", "Cutting"], ["done", "Done"],
+];
+const STAGE_ALIAS = { offcut: "cutting" };
+const BUSY_STAGES = ["home_x", "home_z", "to_load", "cutting", "offcut"];
+let lastJobStage = null, lastStageReached = -1;
+
+function renderJob() {
+  const job = state.job || { stage: "idle", text: "" };
+  const idx = STAGES.findIndex(s => s[0] === (STAGE_ALIAS[job.stage] || job.stage));
+  if (idx >= 0) lastStageReached = idx;
+  if (job.stage === "home_x" && lastJobStage !== "home_x") lastStageReached = 0;
+  lastJobStage = job.stage;
+  const failed = job.stage === "error";
+  $("#stages").innerHTML = STAGES.map(([id, label], i) => {
+    const cls = failed && i === lastStageReached ? "err"
+      : i === idx ? (id === "done" ? "done" : "now")
+      : (idx >= 0 && i < idx) ? "done" : "";
+    return `<span class="stage ${cls}">${i + 1}. ${label}</span>`;
+  }).join("");
+  const jt = $("#jobText");
+  const s = job.stock_in || 6;
+  jt.textContent = job.stage === "idle"
+    ? `Homes X then Z, moves both to max − margin, then waits for the ${s} × ${s} × ${s} in stock.`
+    : job.text.charAt(0).toUpperCase() + job.text.slice(1) + progressText(job);
+  jt.className = failed ? "err" : "";
+  const live = state.connected && state.status && state.status.x !== undefined;
+  $("#jobStart").hidden = job.running;
+  $("#jobStart").disabled = !live;
+  $("#jobStart").textContent = job.stage === "idle" ? "Start: home & load" : "Restart: home & load";
+  $("#confirmBtn").hidden = !["await_stock", "offcut"].includes(job.stage);
+  $("#confirmBtn").textContent = job.stage === "offcut" ? "Offcut removed: continue" : "Stock placed";
+  $("#cutBtn").hidden = job.stage !== "slicer";
+  $("#cutBtn").disabled = !state.program;
+  $("#jobAbort").hidden = !job.running;
+}
+function fmtDur(sec) {
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+}
+function progressText(job) {
+  const p = job.progress;
+  if (!p || !["cutting", "offcut"].includes(job.stage)) return "";
+  return ` · pass ${p.pass}/${p.passes} · line ${p.line}/${p.lines} · ` +
+         `${fmtDur(p.elapsed_s)} elapsed, ~${fmtDur(p.remaining_s)} of moves left`;
+}
+
+// ---------- slicer ----------
+const PASS_OPTIONS = [8, 10, 20, 25, 40, 50, 100, 200];
+let shownProgram = null;
+function initSlicer() {
+  const sel = $("#passes");
+  for (const n of PASS_OPTIONS) {
+    const o = document.createElement("option");
+    o.value = n; o.textContent = n;
+    if (n === 40) o.selected = true;
+    sel.appendChild(o);
+  }
+  const hint = () => { $("#passHint").textContent = `${(360 / sel.value).toFixed(1)}° each`; };
+  sel.addEventListener("change", hint); hint();
+  $("#fit").addEventListener("change", e => { $("#scale").disabled = e.target.checked; });
+  $("#sliceBtn").onclick = slice;
+  $("#gcodeBtn").onclick = () => $("#gcodeFile").click();
+  $("#gcodeFile").addEventListener("change", loadGcode);
+}
+async function upload(path, form, btn) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "Working…";
+  try {
+    const r = await fetch(path, { method: "POST", body: form });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { plan: data.plan });
+    shownProgram = null;
+    localLog("i", `loaded ${data.program.name}`);
+  } catch (e) {
+    localLog("e", e.message);
+    renderStats(e.plan, e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+function slice() {
+  const f = $("#stlFile").files[0];
+  if (!f) return localLog("e", "choose an STL first");
+  const form = new FormData();
+  form.append("stl", f);
+  form.append("units", $("#units").value);
+  form.append("scale", $("#scale").value);
+  form.append("fit", $("#fit").checked ? "1" : "0");
+  form.append("passes", $("#passes").value);
+  form.append("kerf", $("#kerf").value);
+  form.append("offcut_pause", $("#offcut").checked ? "1" : "0");
+  upload("/api/slice", form, $("#sliceBtn"));
+}
+function loadGcode(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  const form = new FormData();
+  form.append("file", f);
+  upload("/api/gcode", form, $("#gcodeBtn"));
+  e.target.value = "";
+}
+
+function renderStats(p, error) {
+  const svg = $("#pv"), stats = $("#stats");
+  if (!p) {
+    svg.innerHTML = "";
+    stats.innerHTML = error ? `<span class="err"></span>` : `<span class="empty">Slice an STL or load a G-code file to see it here.</span>`;
+    if (error) stats.firstChild.textContent = error;
+    return;
+  }
+  // Preview in inches: plate top at y = 0, stock 6 in cube above it (y up, so flip).
+  const half = (p.stock && p.stock.half_in) || 3, side = half * 2;
+  const cutH = (p.stock && p.stock.cut_height_in) || 4, base = side - cutH;
+  const Y = y => (6.2 - y).toFixed(3);
+  let g = `<rect x="${-half}" y="${Y(side)}" width="${side}" height="${side}" fill="#2a2f37" stroke="#48505c" stroke-width="0.03"/>`;
+  g += `<rect x="${-half}" y="${Y(base)}" width="${side}" height="${base}" fill="#22262c"/>`;
+  g += `<line x1="-4.2" x2="4.2" y1="${Y(base)}" y2="${Y(base)}" stroke="#e0a33a" stroke-width="0.025" stroke-dasharray="0.12 0.08"/>`;
+  g += `<rect x="-2" y="${Y(0)}" width="4" height="0.25" fill="#48505c"/>`;
+  if (p.profile && p.profile.length) {
+    const right = p.profile.map(([h, r]) => `${r.toFixed(3)},${Y(base + h)}`);
+    const left = p.profile.slice().reverse().map(([h, r]) => `${(-r).toFixed(3)},${Y(base + h)}`);
+    g += `<polygon points="${right.concat(left).join(" ")}" fill="rgba(77,163,255,.35)" stroke="#4da3ff" stroke-width="0.03"/>`;
+  }
+  g += `<text x="-4.1" y="${Y(base) - 0.08}" font-size="0.28" fill="#e0a33a">lowest wire</text>`;
+  svg.innerHTML = g;
+
+  const rows = [];
+  if (p.height_in !== undefined) {
+    rows.push(`Part <b>${p.height_in.toFixed(2)} in</b> tall × <b>${p.diameter_in.toFixed(2)} in</b> across (scale ${(+p.scale).toFixed(3)})`);
+    rows.push(`<b>${p.passes}</b> passes of ${p.degrees_per_pass.toFixed(1)}°, kerf ${p.kerf_in} in`);
+  }
+  if (p.estimate_s) rows.push(`Estimated time <b>${fmtDur(p.estimate_s)}</b>`);
+  if (p.moves) rows.push(`${p.moves} moves, ${p.turns} plate turns, <b>${p.pauses}</b> offcut pauses`);
+  if (p.name) rows.push(`G-code: <b>${p.name}</b> (${p.lines} lines)`);
+  stats.innerHTML = rows.map(r => `<div>${r}</div>`).join("");
+  for (const w of (p.warnings || [])) {
+    const d = document.createElement("div"); d.className = "warn"; d.textContent = "⚠ " + w; stats.appendChild(d);
+  }
+  if (error) { const d = document.createElement("div"); d.className = "err"; d.textContent = error; stats.appendChild(d); }
+}
+function renderProgram() {
+  const p = state.program || null;
+  $("#dlLink").hidden = !p;
+  const key = p ? p.name + p.lines + (p.estimate_s || 0) : null;
+  if (key === shownProgram) return;
+  shownProgram = key;
+  if (p) renderStats(p);
+}
+
+const jobBusy = () => state.job && state.job.running && BUSY_STAGES.includes(state.job.stage);
+
+async function jobAction(action) {
+  try { await api(`/api/job/${action}`, {}); }
+  catch (e) { localLog("e", e.message); }
+}
+function stopAll() {
+  stopAllJogs();
+  send("S");
+}
+
+// ---------- rendering ----------
+function render() {
+  const st = state.status || {};
+  const live = state.connected && st.x !== undefined;
+  const stale = live && state.status_age > 1.5;
+
+  const pill = $("#connPill");
+  pill.className = "pill " + (!serverUp ? "bad" : !state.connected ? "bad" : stale || !live ? "warn" : "ok");
+  $("#connText").textContent = !serverUp ? "server not running"
+    : !state.connected ? "not connected"
+    : !live ? `${state.port} · waiting for board`
+    : stale ? `${state.port} · no data from board`
+    : state.port;
+  $("#connectBtn").textContent = state.connected ? "Disconnect" : "Connect";
+
+  const enBtn = $("#enableBtn");
+  enBtn.classList.toggle("on", !!st.en);
+  enBtn.textContent = st.en ? "Drivers on" : "Drivers off";
+  enBtn.disabled = !live;
+
+  for (const a of AXES) {
+    const el = $(`.axis[data-axis=${a.id}]`);
+    const steps = st[a.key];
+    const mode = st["m" + a.key] || 0;
+    $(".pos", el).textContent = live ? toUnits(a.id, steps).toFixed(decimals(a.id)) : "—";
+    $(".unit", el).textContent = cfg[a.id].unit;
+    $(".steps", el).textContent = live ? `${steps} steps` : "— steps";
+    const sc = $(".state", el);
+    sc.textContent = live ? MODES[mode] : "offline";
+    sc.className = "chip state" + (mode ? " moving" : "");
+    if (a.limit) {
+      const hit = !!st["l" + a.key];
+      const lc = $(".limit", el);
+      lc.textContent = hit ? "− LIMIT" : "limit clear";
+      lc.className = "chip limit" + (hit ? " hit" : "");
+      const homed = !!st["h" + a.key];
+      const hc = $(".home", el);
+      hc.textContent = homed ? "homed" : "not homed";
+      hc.className = "chip home" + (homed ? " homed" : "");
+
+      const tr = (state.travel || {})[a.id] || 0;
+      const measuring = (state.measuring || []).includes(a.id);
+      $(".travel", el).innerHTML = measuring ? "measuring travel…"
+        : tr ? `travel <b>${toUnits(a.id, tr).toFixed(decimals(a.id))} ${cfg[a.id].unit}</b> (${tr} steps)` +
+               (state.limits && state.limits[a.id] ? ` · limits ${state.limits[a.id][0]}–${state.limits[a.id][1]}` : "")
+        : "max travel not measured";
+    }
+    for (const b of el.querySelectorAll("button")) b.disabled = !live || jobBusy();
+    // Z's switch is referenced to X home, so Z can only home after X has.
+    if (a.id === "Z") {
+      const locked = live && !st.hx;
+      for (const sel of [".homeBtn", ".measureBtn"]) $(sel, el).disabled = !live || locked || !!st.mx || jobBusy();
+      $(".lockNote", el).textContent = locked ? "Home X first to unlock Z homing." : "";
+    }
+  }
+  $("#rawSend").disabled = !state.connected;
+  renderJob();
+  renderProgram();
+  const mi = $("#margin");
+  if (document.activeElement !== mi && state.margin !== undefined) mi.value = state.margin;
+}
+
+function fmtTime(t) {
+  return new Date(t * 1000).toLocaleTimeString([], { hour12: false });
+}
+function appendLog(kind, text, t = Date.now() / 1000) {
+  const log = $("#log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  const div = document.createElement("div");
+  div.className = { "!": "e", ">": "i", "~": "s", e: "e", tx: "tx" }[kind] || "s";
+  div.innerHTML = `<span class="t">${fmtTime(t)}</span>`;
+  div.append(text);
+  log.appendChild(div);
+  while (log.childElementCount > 400) log.firstChild.remove();
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+const localLog = (kind, text) => appendLog(kind, text);
+
+function showBanner(text) {
+  $("#bannerText").textContent = text;
+  $("#banner").classList.add("show");
+}
+
+// ---------- polling ----------
+async function poll() {
+  try {
+    const s = await api(`/api/state?since=${logSeq}`);
+    serverUp = true;
+    for (const e of s.log) { appendLog(e.kind, e.text, e.t); logSeq = e.seq; }
+    state = s;
+
+    if (lastBoot !== null && s.boot > lastBoot) stopAllJogs();
+    lastBoot = s.boot;
+    const rn = s.restore_note;
+    if (rn && rn.boot !== lastNoteBoot) {
+      if (lastNoteBoot !== null || !rn.ok) showBanner("Board reset (E-stop, reconnect or power). " + rn.text);
+      lastNoteBoot = rn.boot;
+    }
+    if (s.connected && s.status && s.status.x !== undefined && cfgSentForBoot !== s.boot) {
+      cfgSentForBoot = s.boot;
+      for (const a of AXES) pushAccel(a.id);
+    }
+  } catch {
+    if (serverUp) stopAllJogs();
+    serverUp = false;
+  }
+  render();
+  setTimeout(poll, 100);
+}
+
+async function refreshPorts() {
+  try {
+    const ports = await api("/api/ports");
+    const sel = $("#portSel");
+    const cur = state.port || sel.value;
+    sel.innerHTML = ports.length ? "" : "<option value=''>no ports</option>";
+    for (const p of ports) {
+      const o = document.createElement("option");
+      o.value = p.device;
+      o.textContent = `${p.device}${p.likely ? " · Arduino" : ""}`;
+      o.title = p.description;
+      sel.appendChild(o);
+    }
+    if (cur) sel.value = cur;
+  } catch {}
+}
+
+// ---------- wiring ----------
+$("#stopBtn").onclick = stopAll;
+$("#jobStart").onclick = () => jobAction("start");
+$("#confirmBtn").onclick = () => jobAction("confirm");
+$("#cutBtn").onclick = () => {
+  const p = state.program;
+  if (!p) return;
+  const est = p.estimate_s ? ` It should take about ${fmtDur(p.estimate_s)}.` : "";
+  if (confirm(`Start cutting ${p.name}?\n\nTurn the hot wire on now.${est}\nSTOP or the E-stop ends the cut.`))
+    jobAction("cut");
+};
+$("#jobAbort").onclick = () => jobAction("abort");
+$("#margin").addEventListener("change", async e => {
+  const v = parseInt(e.target.value, 10);
+  try { await api("/api/margin", { steps: v }); }
+  catch (err) { localLog("e", err.message); e.target.value = state.margin; }
+});
+$("#enableBtn").onclick = () => send(`E ${state.status.en ? 0 : 1}`);
+$("#bannerClose").onclick = () => $("#banner").classList.remove("show");
+$("#portSel").addEventListener("focus", refreshPorts);
+$("#connectBtn").onclick = async () => {
+  try {
+    if (state.connected) await api("/api/disconnect", {});
+    else await api("/api/connect", { port: $("#portSel").value || null });
+  } catch (e) { localLog("e", e.message); }
+  refreshPorts();
+};
+$("#speed").value = speedPct;
+$("#speedVal").textContent = speedPct + "%";
+$("#speed").addEventListener("input", e => {
+  speedPct = +e.target.value;
+  $("#speedVal").textContent = speedPct + "%";
+  localStorage.setItem("cnc.speedPct", speedPct);
+});
+function sendRaw() {
+  const inp = $("#rawCmd");
+  const c = inp.value.trim();
+  if (!c) return;
+  appendLog("tx", "→ " + c.toUpperCase());
+  send(c);
+  inp.value = "";
+}
+$("#rawSend").onclick = sendRaw;
+$("#rawCmd").addEventListener("keydown", e => { if (e.key === "Enter") sendRaw(); });
+
+const keyMap = {};
+for (const a of AXES) { keyMap[a.keys[0]] = [a.id, -1]; keyMap[a.keys[1]] = [a.id, 1]; }
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input, select, textarea")) {
+    if (e.key === "Escape") { e.target.blur(); stopAll(); }
+    return;
+  }
+  if (e.key === " " || e.key === "Escape") { e.preventDefault(); stopAll(); return; }
+  const m = keyMap[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!m) return;
+  e.preventDefault();
+  if (!e.repeat) startJog(m[0], m[1]);
+});
+document.addEventListener("keyup", e => {
+  const m = keyMap[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (m && jogs[m[0]] && jogs[m[0]].dir === m[1]) stopJog(m[0]);
+});
+window.addEventListener("blur", stopAllJogs);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopAllJogs(); });
+
+buildAxes();
+buildSettings();
+initSlicer();
+refreshPorts();
+poll();
+</script>
+</body>
+</html>
