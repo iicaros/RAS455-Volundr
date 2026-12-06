@@ -138,8 +138,12 @@ def pass_order(n):
 # ------------------------------------------------------------- planner -------
 
 def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
-             kerf_in=0.03, offcut_pause_in=0.3, dh_in=0.025):
+             kerf_in=0.03, offcut_pause_in=0.3, dh_in=0.025, part_off=True):
     """Build a cut plan.
+
+    part_off: finish with a horizontal cut at the lowest wire height that frees the
+    part from the stock below it. The part then sits half a kerf above that height,
+    so the part-off cut only melts foam beneath it.
 
     machine: dict with
         spi_x, spi_z        steps per inch
@@ -172,19 +176,23 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
         raise ValueError("model is flat")
     tol = m.get("placement_tol_in", 0.0)
     safe_r = m["stock_half_in"] - tol          # fits even with the stock off-centre
+    half_kerf = kerf_in / 2
+    lift = half_kerf if part_off else 0.0      # part bottom above the lowest wire
+    room = m["cut_height_in"] - lift           # height available for the part
     if fit:
-        scale = 0.98 * min(m["cut_height_in"] / height_in, safe_r / radius_in)
-    if height_in * scale > m["cut_height_in"] + 1e-6:
+        scale = 0.98 * min(room / height_in, safe_r / radius_in)
+    if height_in * scale > room + 1e-6:
         raise ValueError(f"part is {height_in * scale:.2f} in tall; only {m['cut_height_in']:.2f} in "
                          "of the stock can be cut. Check the model units, scale it down, or use Fit.")
     k = unit_in * scale
     heights, radii, info = profile_from_mesh(tris, dh_in / k)
-    heights = [h * k for h in heights]
+    heights = [h * k + lift for h in heights]
     radii = [r * k for r in radii]
     height_in, radius_in = info["height"] * k, info["max_radius"] * k
+    part_top_in = height_in + lift
 
     warnings, errors = [], []
-    if height_in > m["cut_height_in"] + 1e-6:
+    if part_top_in > m["cut_height_in"] + 1e-6:
         errors.append(f"part is {height_in:.2f} in tall; only {m['cut_height_in']:.2f} in "
                       "of the stock can be cut. Scale it down or use Fit.")
     if radius_in > m["stock_half_in"] + 1e-6:
@@ -194,7 +202,6 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
         warnings.append(f"part is {2 * radius_in:.2f} in across; with the stock up to {tol:g} in "
                         f"off-centre only {2 * safe_r:.2f} in is guaranteed, so a side may come out flat.")
 
-    half_kerf = kerf_in / 2
     stock_top_in = m["cut_height_in"]
     clear_in = 0.3                                            # above the stock top
     corner_in = (m["stock_half_in"] + tol) * math.sqrt(2)     # off-centre cube's corner reach
@@ -208,14 +215,16 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
     path = [(x_out_in, z_clear_in), (half_kerf, z_clear_in), (half_kerf, stock_top_in + air_margin)]
     top_levels = []
     h = stock_top_in
-    while h > height_in + 1e-9:
+    while h > part_top_in + 1e-9:
         top_levels.append(h)
         h -= dh_in
     for h in top_levels:
         path.append((half_kerf, h))
     for h, r in reversed(list(zip(heights, radii))):
         path.append((r + half_kerf, h))
-    path.append((x_out_in, 0.0))
+    # Exit level with the part's bottom, so the move splits into a short cut and fast
+    # travel once the wire is out of the foam.
+    path.append((x_out_in, heights[0]))
     path.append((x_out_in, z_clear_in))
 
     # Foam model: one convex polygon per path level. Start from every place the cube
@@ -303,6 +312,31 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
         total_s += abs(idx * a_step - a_prev) / m["travel_speed"]   # plate turn
         a_prev = idx * a_step
 
+    # Part-off: turn the plate back square to the frame, then run the wire straight
+    # across the block at the lowest wire height, freeing the part from the uncut base.
+    # Only the stock's width (plus margins) is cut at cut speed; the rest is travel.
+    if part_off:
+        reach = m["stock_half_in"] + tol + half_kerf + air_margin
+        po_path = [((x_out_in, z_clear_in), False), ((x_out_in, 0.0), False), ((reach, 0.0), False),
+                   ((-reach, 0.0), True), ((-x_out_in, 0.0), False), ((-x_out_in, z_clear_in), False),
+                   ((x_out_in, z_clear_in), False)]
+        segs, cut_s = [], 0.0
+        prev_steps = to_steps(po_path[0][0])
+        for pt, cutting in po_path[1:]:
+            speed = m["cut_speed"] if cutting else m["travel_speed"]
+            bx, bz = to_steps(pt)
+            dom = max(abs(bx - prev_steps[0]), abs(bz - prev_steps[1]))
+            if dom == 0:
+                continue
+            segs.append((bx, bz, speed))
+            total_s += dom / speed
+            if cutting:
+                cut_s += dom / speed
+            prev_steps = (bx, bz)
+        total_s += abs(a_prev) / m["travel_speed"]         # plate back to 0
+        plan_passes.append({"index": None, "label": "part-off", "a_offset": 0, "segments": segs,
+                            "cut_seconds": cut_s, "pause_after": False})
+
     # Every target must sit inside the soft limits.
     for p in plan_passes:
         for x, z, _ in p["segments"]:
@@ -325,6 +359,8 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
         "passes": passes,
         "degrees_per_pass": 360 / passes,
         "kerf_in": kerf_in,
+        "part_off": part_off,
+        "part_lift_in": lift,
         "profile": [[round(h, 4), round(r, 4)] for h, r in zip(heights, radii)],
         "stock": {"half_in": m["stock_half_in"], "cut_height_in": m["cut_height_in"]},
         "pauses": sum(p["pause_after"] for p in plan_passes),

@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volundr Slicer</title>
+<script type="importmap">
+{ "imports": {
+  "three": "/static/vendor/three/three.module.js",
+  "three/addons/": "/static/vendor/three/addons/"
+} }
+</script>
+<style>
+  :root {
+    --bg: #1d1e21;
+    --top: #232427;
+    --panel: #2a2b2f;
+    --panel-2: #323338;
+    --panel-3: #3a3b41;
+    --line: #3c3e44;
+    --text: #e9eaec;
+    --muted: #9b9da4;
+    --faint: #6d7078;
+    --accent: #00ae42;
+    --accent-h: #14c556;
+    --accent-dim: rgba(0, 174, 66, .16);
+    --warn: #f0a020;
+    --bad: #f2545b;
+    --cut: #ff8a1e;
+    --travel: #4ba3ff;
+    --turn: #b07cff;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 13px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  [hidden] { display: none !important; }
+
+  .app { display: grid; grid-template-rows: 46px 1fr; height: 100vh; }
+
+  /* ---------- top bar ---------- */
+  .topbar { display: flex; align-items: center; gap: 18px; padding: 0 12px 0 14px;
+    background: var(--top); border-bottom: 1px solid #111214; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px; letter-spacing: .3px; }
+  .brand svg { width: 22px; height: 22px; }
+  .tabs { display: flex; height: 100%; }
+  .tab { display: flex; align-items: center; height: 100%; padding: 0 18px; background: none; border: 0;
+    border-bottom: 2px solid transparent; color: var(--muted); font-size: 14px; text-decoration: none; }
+  .tab:hover:not(:disabled) { color: var(--text); }
+  .tab.sel { color: var(--text); border-bottom-color: var(--accent); }
+  .tab:disabled { opacity: .35; cursor: default; }
+  .doc { flex: 1; text-align: center; color: var(--muted); font-size: 13px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  .doc b { color: var(--text); font-weight: 500; }
+  .doc .stale { color: var(--warn); margin-left: 8px; }
+  .actions { display: flex; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 16px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel-2); text-decoration: none; font-size: 13px; }
+  .btn:hover:not(:disabled) { background: var(--panel-3); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-h); border-color: var(--accent-h); }
+  .btn.outline { background: transparent; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .btn.outline:hover { background: var(--accent-dim); }
+  .btn.outline.off { border-color: var(--line); color: var(--faint); pointer-events: none; }
+
+  /* ---------- layout ---------- */
+  .body { display: grid; grid-template-columns: 318px 1fr; min-height: 0; }
+  .side { background: var(--panel); border-right: 1px solid #141517; overflow-y: auto; display: flex; flex-direction: column; }
+  .sec { border-bottom: 1px solid var(--line); padding: 12px 14px 14px; }
+  .sec-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; margin-bottom: 10px; }
+  .sec-h .grow { flex: 1; }
+  .pill { font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 99px; background: var(--panel-3); color: var(--muted); }
+  .pill.ok { background: var(--accent-dim); color: var(--accent-h); }
+  .pill.warn { background: rgba(240, 160, 32, .15); color: var(--warn); }
+
+  .mcard { display: flex; gap: 12px; align-items: center; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; }
+  .mcard svg { width: 40px; height: 40px; flex: none; }
+  .mname { font-weight: 600; }
+  .msub { color: var(--muted); font-size: 12px; }
+
+  .kv { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--muted); }
+  .kv b { color: var(--text); font-weight: 500; font-family: var(--mono); font-size: 12px; }
+  .kv .sw { display: inline-block; width: 18px; border-top: 2px dashed var(--warn); vertical-align: middle; margin-right: 6px; }
+
+  .subtabs { display: flex; gap: 2px; background: var(--bg); padding: 3px; border-radius: 7px; margin-bottom: 12px; }
+  .subtabs button { flex: 1; border: 0; background: none; color: var(--muted); padding: 5px 0; border-radius: 5px; font-size: 12px; }
+  .subtabs button.sel { background: var(--panel-3); color: var(--text); }
+  .field { display: grid; grid-template-columns: 1fr 128px; align-items: center; gap: 8px; margin-bottom: 9px; }
+  .field > label { color: var(--muted); }
+  .field input[type=number], .field select { width: 100%; height: 28px; padding: 0 8px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 5px; font-family: var(--mono); font-size: 12px; }
+  .field input:focus, .field select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  .field input:disabled { opacity: .45; }
+  .unitin { position: relative; }
+  .unitin input { padding-right: 28px !important; }
+  .unitin span { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--faint); font-size: 11px; pointer-events: none; }
+  .hint { color: var(--faint); font-size: 11.5px; line-height: 1.45; margin: 6px 0 0; }
+
+  .switch { position: relative; width: 34px; height: 18px; justify-self: end; }
+  .switch input { opacity: 0; width: 100%; height: 100%; margin: 0; position: absolute; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; border-radius: 99px; background: var(--panel-3); transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: #cfd1d6; transition: transform .15s; }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(16px); background: #fff; }
+  .switch input:focus-visible + span { outline: 1px solid var(--accent-h); outline-offset: 2px; }
+
+  .objlist .empty { color: var(--faint); font-size: 12px; }
+  .obj { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 6px; background: var(--accent-dim);
+    border: 1px solid rgba(0, 174, 66, .35); }
+  .obj svg { width: 16px; height: 16px; flex: none; color: var(--accent-h); }
+  .obj .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .obj .dm { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .obj button { border: 0; background: none; color: var(--muted); padding: 2px 4px; border-radius: 4px; }
+  .obj button:hover { color: var(--text); background: var(--panel-3); }
+
+  /* ---------- viewport ---------- */
+  .view { position: relative; min-width: 0; min-height: 0; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 40%, #34363b 0%, #26272b 55%, #1f2023 100%); }
+  #c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+
+  .toolbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px;
+    padding: 4px; background: rgba(42, 43, 47, .92); border: 1px solid var(--line); border-radius: 9px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, .35); backdrop-filter: blur(6px); }
+  .toolbar .sep { width: 1px; background: var(--line); margin: 4px 5px; }
+  .tb { width: 32px; height: 30px; display: grid; place-items: center; border: 0; background: none;
+    color: #c9cbd0; border-radius: 6px; position: relative; }
+  .tb svg { width: 18px; height: 18px; }
+  .tb:hover { background: var(--panel-3); color: #fff; }
+  .tb.on { color: var(--accent-h); background: var(--accent-dim); }
+  .tb[data-tip]:hover::after { content: attr(data-tip); position: absolute; top: 36px; left: 50%; transform: translateX(-50%);
+    background: #111214; color: var(--text); font-size: 11.5px; padding: 4px 8px; border-radius: 5px; white-space: nowrap; pointer-events: none; z-index: 5; }
+
+  .drop { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .drop .box { pointer-events: auto; text-align: center; padding: 26px 34px; border: 1.5px dashed #4a4d55; border-radius: 14px;
+    background: rgba(30, 31, 34, .7); color: var(--muted); max-width: 380px; }
+  .drop .box b { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
+  .drop .box .btn { margin-top: 14px; }
+  .view.dragging::after { content: "Drop STL to import"; position: absolute; inset: 10px; border: 2px dashed var(--accent);
+    border-radius: 12px; background: rgba(0, 174, 66, .08); display: grid; place-items: center; font-size: 18px; color: var(--accent-h); pointer-events: none; }
+
+  .info { position: absolute; left: 14px; bottom: 14px; background: rgba(42, 43, 47, .92); border: 1px solid var(--line);
+    border-radius: 8px; padding: 9px 12px; min-width: 230px; font-size: 12px; }
+  .info .kv { padding: 1px 0; }
+
+  /* legend (preview) */
+  .legend { position: absolute; top: 12px; left: 14px; width: 250px; background: rgba(42, 43, 47, .94);
+    border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, .3); }
+  .legend select { width: 100%; height: 26px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; margin-bottom: 8px; }
+  .legend table { width: 100%; border-collapse: collapse; }
+  .legend td { padding: 3px 0; }
+  .lgrow { cursor: pointer; }
+  .lgrow:hover td { color: #fff; }
+  .lgrow.off td { opacity: .35; }
+  .legend td.num { text-align: right; font-family: var(--mono); color: var(--muted); padding-left: 8px; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; vertical-align: -2px; }
+  .ramp { height: 10px; border-radius: 3px; margin: 4px 0 2px;
+    background: linear-gradient(90deg, #2b5cff, #26c6da, #3fd45b, #f4e04d, #ff8a1e, #ff3b3b); }
+  .rampl { display: flex; justify-content: space-between; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .lg-sep { border-top: 1px solid var(--line); margin: 8px 0; }
+  .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--panel-3); color: var(--muted); }
+  .state.cut { background: rgba(255, 138, 30, .18); color: var(--cut); }
+  .state.travel { background: rgba(75, 163, 255, .16); color: var(--travel); }
+  .state.turn { background: rgba(176, 124, 255, .16); color: var(--turn); }
+  .state.done { background: var(--accent-dim); color: var(--accent-h); }
+
+  /* pass slider (right) */
+  .vslider { position: absolute; right: 22px; top: 70px; bottom: 96px; width: 44px; display: flex; flex-direction: column; align-items: center; }
+  .vslider .cap { font-size: 11px; color: var(--muted); font-family: var(--mono); padding: 2px 0; }
+  .vslider .track { position: relative; flex: 1; min-height: 0; width: 44px; }
+  .vrange { position: absolute; left: 10px; top: 0; bottom: 0; height: 100%; writing-mode: vertical-lr; direction: rtl;
+    width: 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .bubble { position: absolute; right: 40px; transform: translateY(50%); background: var(--accent); color: #fff; font-weight: 600;
+    font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 5px; white-space: nowrap; pointer-events: none; }
+  .bubble::after { content: ""; position: absolute; right: -5px; top: 50%; transform: translateY(-50%);
+    border: 5px solid transparent; border-right: 0; border-left-color: var(--accent); }
+
+  /* timeline (bottom) */
+  .timeline { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(820px, calc(100% - 300px));
+    display: flex; align-items: center; gap: 10px; background: rgba(42, 43, 47, .94); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, .3); }
+  .play { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; }
+  .play:hover { background: var(--accent-h); }
+  .play svg { width: 14px; height: 14px; }
+  .tbtn { width: 28px; height: 28px; border: 0; background: none; color: var(--muted); border-radius: 6px; display: grid; place-items: center; flex: none; }
+  .tbtn:hover { background: var(--panel-3); color: var(--text); }
+  .tbtn svg { width: 15px; height: 15px; }
+  .scrub { position: relative; flex: 1; height: 28px; display: flex; align-items: center; }
+  .scrub input { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .ticks { position: absolute; left: 7px; right: 7px; top: 0; height: 6px; pointer-events: none; }
+  .ticks i { position: absolute; top: 0; width: 2px; height: 6px; margin-left: -1px; background: var(--warn); border-radius: 1px; }
+  .ttime { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; min-width: 136px; text-align: center; }
+  .ttime b { color: var(--text); font-weight: 500; }
+  .timeline select { height: 28px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; font-family: var(--mono); font-size: 12px; }
+
+  /* notifications */
+  .notes { position: absolute; left: 50%; transform: translateX(-50%); bottom: 82px; display: flex; flex-direction: column;
+    gap: 6px; align-items: center; pointer-events: none; width: min(620px, calc(100% - 40px)); }
+  .view.prep .notes { bottom: 16px; }
+  .note { pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; width: 100%; background: rgba(36, 37, 40, .97);
+    border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 7px; padding: 8px 10px 8px 12px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .35); font-size: 12.5px; animation: pop .18s ease-out; }
+  .note.warn { border-left-color: var(--warn); }
+  .note.err { border-left-color: var(--bad); }
+  .note.ok { border-left-color: var(--accent); }
+  .note .t { flex: 1; }
+  .note button { border: 0; background: none; color: var(--faint); padding: 0 2px; font-size: 15px; line-height: 1; }
+  .note button:hover { color: var(--text); }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
+
+  .busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(20, 21, 23, .45); }
+  .busy div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 22px; display: flex; gap: 12px; align-items: center; }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--panel-3); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .keys { position: absolute; right: 14px; bottom: 14px; color: var(--faint); font-size: 11px; text-align: right; line-height: 1.7; }
+  .view:not(.prep) .keys { display: none; }
+  kbd { font: 10.5px var(--mono); background: var(--panel-2); border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 4px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#00ae42"/>
+        <path d="M6 7v10M18 7v10M6 9.5h12" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <path d="M8.5 17h7" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".55"/></svg>
+      Volundr
+    </div>
+    <nav class="tabs">
+      <button class="tab sel" data-mode="prepare">Prepare</button>
+      <button class="tab" data-mode="preview" id="previewTab" disabled>Preview</button>
+      <a class="tab" href="/">Device</a>
+    </nav>
+    <div class="doc" id="doc">No part loaded</div>
+    <div class="actions">
+      <button class="btn primary" id="sliceBtn" disabled>Slice</button>
+      <a class="btn outline off" id="sendBtn" href="/" title="The sliced program is already loaded on the machine; run it from the Device page">Send to machine</a>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="side">
+      <section class="sec">
+        <div class="sec-h">Machine <span class="grow"></span><span class="pill" id="machPill">…</span></div>
+        <div class="mcard">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <rect x="2" y="30" width="36" height="5" rx="1.5" fill="#4a4c53"/>
+            <rect x="8" y="6" width="3.5" height="25" fill="#9aa0a8"/><rect x="28.5" y="6" width="3.5" height="25" fill="#9aa0a8"/>
+            <rect x="7" y="4" width="26" height="3.5" rx="1" fill="#9aa0a8"/>
+            <line x1="11.5" y1="14" x2="28.5" y2="14" stroke="#ff8a1e" stroke-width="1.6"/>
+            <rect x="14" y="17" width="12" height="11" rx="1" fill="#efa3b5"/><rect x="13" y="28" width="14" height="2" fill="#2f3136"/>
+          </svg>
+          <div>
+            <div class="mname">RAS455 hot-wire cutter</div>
+            <div class="msub" id="machSub">X · Z · rotary A</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-h">Stock</div>
+        <div class="kv"><span>Foam cube</span><b id="stockSize">6 × 6 × 6 in</b></div>
+        <div class="kv"><span><i class="sw"></i>Lowest wire</span><b id="zLowTxt">—</b></div>
+        <div class="kv"><span>Cuttable height</span><b id="cutHTxt">—</b></div>
+        <div class="kv"><span>Safe part diameter</span><b id="safeDTxt">—</b></div>
+        <div class="field" style="margin: 8px 0 0">
+          <label for="foamColor">Foam colour</label>
+          <input id="foamColor" type="color" value="#efa3b5" style="width:100%;height:26px;padding:0 2px;background:var(--bg);border:1px solid var(--line);border-radius:5px">
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-h">Process</div>
+        <div class="subtabs" id="subtabs">
+          <button data-sub="part" class="sel">Part</button>
+          <button data-sub="quality">Quality</button>
+          <button data-sub="speed">Speed</button>
+        </div>
+        <div class="subpane" data-sub="part">
+          <div class="field"><label for="units">Model units</label>
+            <select id="units"><option value="mm">mm</option><option value="in">inches</option><option value="cm">cm</option></select></div>
+          <div class="field"><label for="scale">Scale</label>
+            <div class="unitin"><input id="scale" type="number" value="1" min="0.01" step="0.05"><span>×</span></div></div>
+          <div class="field"><label for="fit">Fit to stock</label>
+            <label class="switch"><input id="fit" type="checkbox"><span></span></label></div>
+          <p class="hint">The spin axis is the model's Z axis, through the centre of its XY footprint. The part sits on the lowest wire height (half a kerf above it with Part-off on), centred on the plate.</p>
+        </div>
+        <div class="subpane" data-sub="quality" hidden>
+          <div class="field"><label for="passes">Passes</label><select id="passes"></select></div>
+          <div class="field"><label for="kerf">Wire kerf</label>
+            <div class="unitin"><input id="kerf" type="number" value="0.03" min="0" max="0.25" step="0.005"><span>in</span></div></div>
+          <div class="field"><label for="offcut">Offcut pauses</label>
+            <label class="switch"><input id="offcut" type="checkbox" checked><span></span></label></div>
+          <div class="field"><label for="partoff" title="Finish with a horizontal cut at the lowest wire height that frees the part from the stock below it">Part-off cut</label>
+            <label class="switch"><input id="partoff" type="checkbox" checked><span></span></label></div>
+          <p class="hint" id="passHint"></p>
+        </div>
+        <div class="subpane" data-sub="speed" hidden>
+          <div class="kv"><span>Cutting (wire in foam)</span><b id="spCut">—</b></div>
+          <div class="kv"><span>Travel (wire in air)</span><b id="spTravel">—</b></div>
+          <div class="kv"><span>Plate turn</span><b id="spTurn">—</b></div>
+          <p class="hint">Speeds are set in <code>host/server.py</code> (<code>CUT_SPEED</code>, <code>TRAVEL_SPEED</code>). The slicer runs a move at cut speed whenever the wire could touch foam.</p>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-h">Objects</div>
+        <div class="objlist" id="objList"><div class="empty">No part loaded</div></div>
+      </section>
+    </aside>
+
+    <main class="view prep" id="view">
+      <canvas id="c" tabindex="0"></canvas>
+
+      <div class="toolbar">
+        <button class="tb" id="tbImport" data-tip="Import STL (Ctrl+I)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></button>
+        <button class="tb" id="tbGcode" data-tip="Open G-code">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 17h4" stroke-linecap="round"/></svg></button>
+        <span class="sep"></span>
+        <button class="tb" data-view="iso" data-tip="Isometric (0)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>
+        <button class="tb" data-view="top" data-tip="Top (1)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" opacity=".4"/><path d="M12 3l8 4.5-8 4.5-8-4.5z" fill="currentColor" fill-opacity=".35"/></svg></button>
+        <button class="tb" data-view="front" data-tip="Front, operator side (3)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" opacity=".4"/><path d="M4 7.5l8 4.5v9l-8-4.5z" fill="currentColor" fill-opacity=".35"/></svg></button>
+        <button class="tb" data-view="right" data-tip="Right (6)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" opacity=".4"/><path d="M20 7.5L12 12v9l8-4.5z" fill="currentColor" fill-opacity=".35"/></svg></button>
+        <span class="sep"></span>
+        <button class="tb on" id="tgGantry" data-tip="Show gantry">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 20V5M18 20V5M5 5h14M6 11h12"/><path d="M3 20h18"/></svg></button>
+        <button class="tb on" id="tgStock" data-tip="Show stock">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-dasharray="2.5 2"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
+        <button class="tb on" id="tgPaths" data-tip="Show toolpaths" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h6v4l3 3v7h7"/></svg></button>
+        <button class="tb" id="tgTarget" data-tip="X-ray: show the target part" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
+
+      <div class="drop" id="drop">
+        <div class="box">
+          <b>Drop an STL here</b>
+          Rotationally symmetric parts (solids of revolution) about the model's Z axis.
+          <br><button class="btn primary" id="dropImport">Import STL</button>
+        </div>
+      </div>
+
+      <div class="info" id="partInfo" hidden></div>
+
+      <div class="legend" id="legend" hidden>
+        <select id="scheme"><option value="type">Line type</option><option value="pass">Pass</option></select>
+        <div id="lgType">
+          <table>
+            <tr class="lgrow" data-k="cut" title="Click to show or hide"><td><i class="swatch" style="background:var(--cut)"></i>Cut</td><td class="num" id="lgCutT"></td><td class="num" id="lgCutP"></td></tr>
+            <tr class="lgrow" data-k="travel" title="Click to show or hide"><td><i class="swatch" style="background:var(--travel)"></i>Travel</td><td class="num" id="lgTrvT"></td><td class="num" id="lgTrvP"></td></tr>
+            <tr><td><i class="swatch" style="background:var(--turn)"></i>Plate turn</td><td class="num" id="lgTurnT"></td><td class="num" id="lgTurnP"></td></tr>
+          </table>
+        </div>
+        <div id="lgPass" hidden>
+          <div class="ramp"></div>
+          <div class="rampl"><span>pass 1</span><span id="lgPassN"></span></div>
+        </div>
+        <div class="lg-sep"></div>
+        <div class="kv"><span>Total time</span><b id="lgTotal"></b></div>
+        <div class="kv"><span>Passes</span><b id="lgPasses"></b></div>
+        <div class="kv"><span>Offcut pauses</span><b id="lgPauses"></b></div>
+        <div class="kv"><span>Kerf</span><b id="lgKerf"></b></div>
+        <div class="lg-sep"></div>
+        <div class="kv"><span>Now</span><span class="state" id="lgState">idle</span></div>
+        <div class="kv"><span>Pass</span><b id="lgPass1"></b></div>
+        <div class="kv"><span>Wire X / Z</span><b id="lgXZ"></b></div>
+        <div class="kv"><span>Plate A</span><b id="lgA"></b></div>
+        <div class="kv"><span>G-code line</span><b id="lgLine"></b></div>
+      </div>
+
+      <div class="vslider" id="vslider" hidden>
+        <div class="cap" id="vTop"></div>
+        <div class="track">
+          <input type="range" class="vrange" id="passRange" min="0" max="1" step="1" value="0" aria-label="Pass">
+          <div class="bubble" id="passBubble">0</div>
+        </div>
+        <div class="cap">0</div>
+      </div>
+
+      <div class="timeline" id="timeline" hidden>
+        <button class="tbtn" id="toStart" title="Back to start (Home)">
+          <svg viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3" width="2" height="10" rx=".5"/><path d="M14 3v10L5.5 8z"/></svg></button>
+        <button class="play" id="playBtn" title="Play / pause (Space)">
+          <svg viewBox="0 0 16 16" fill="currentColor" id="playIcon"><path d="M4 2.5v11l10-5.5z"/></svg></button>
+        <button class="tbtn" id="toEnd" title="Jump to end (End)">
+          <svg viewBox="0 0 16 16" fill="currentColor"><path d="M2 3v10l8.5-5z"/><rect x="12" y="3" width="2" height="10" rx=".5"/></svg></button>
+        <div class="scrub">
+          <div class="ticks" id="ticks"></div>
+          <input type="range" id="scrub" min="0" max="1" step="any" value="0" aria-label="Time">
+        </div>
+        <div class="ttime"><b id="tNow">0:00:00</b> / <span id="tEnd">0:00:00</span></div>
+        <select id="speedSel" title="Playback speed"></select>
+      </div>
+
+      <div class="notes" id="notes"></div>
+      <div class="keys">
+        <kbd>0</kbd> iso <kbd>1</kbd> top <kbd>3</kbd> front <kbd>5</kbd>/<kbd>6</kbd> sides · drag to orbit, right-drag to pan
+      </div>
+      <div class="busy" id="busy" hidden><div><span class="spin"></span><span id="busyText">Slicing…</span></div></div>
+    </main>
+  </div>
+</div>
+
+<input type="file" id="stlInput" accept=".stl" hidden>
+<input type="file" id="gcInput" accept=".gcode,.nc,.txt" hidden>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+
+// =====================================================================
+// Machine geometry (inches). Defaults match host/server.py; /api/machine
+// overrides them with the live calibration and measured travel.
+// World frame: origin at the turntable centre on its top surface, y up,
+// x = machine X (away from the operator), z = -machine Y (wire runs along z).
+// =====================================================================
+const M = {
+  plate_centre_x_in: 8.026, plate_top_z_in: 0.161 - 2, stock_in: 6, placement_tol_in: 0.5,
+  spi: { X: 800 / 0.91, Z: 800 / 0.806 }, steps_per_rev: 1600, cut_speed: 16, travel_speed: 320,   // 1/8 microstepping
+  travel_in: { X: 1916 * 0.91 / 100, Z: 1903 * 0.806 / 100 }, limits_in: { X: null, Z: null }, measured: false,
+};
+try {
+  const r = await fetch("/api/machine");
+  if (r.ok) Object.assign(M, await r.json());
+} catch { /* offline: keep defaults */ }
+
+const G = {};
+G.zLow = (M.z_low_in ?? 0) - M.plate_top_z_in;          // lowest wire (Z zero after homing), above plate
+G.cutH = M.cut_height_in ?? (M.stock_in - G.zLow);
+G.half = M.stock_in / 2;
+G.safeR = G.half - M.placement_tol_in;
+G.xMaxIn = M.travel_in.X || 17.4;
+G.zMaxIn = M.travel_in.Z || 15.3;
+G.load = { x: M.limits_in?.X ? M.limits_in.X[1] : G.xMaxIn, z: M.limits_in?.Z ? M.limits_in.Z[1] : G.zMaxIn };
+const wx = xIn => xIn - M.plate_centre_x_in;
+const wy = zIn => zIn - M.plate_top_z_in;
+
+const DH = 0.04;          // foam simulation level thickness (in)
+const CK = 4;             // keep a foam snapshot every CK passes for fast scrubbing
+const UNIT_IN = { mm: 1 / 25.4, in: 1, cm: 1 / 2.54 };
+const PASS_OPTIONS = [8, 10, 20, 25, 40, 50, 100, 200].filter(n => M.steps_per_rev % n === 0);
+const COL = { cut: new THREE.Color(0xff8a1e), travel: new THREE.Color(0x4ba3ff), dim: new THREE.Color(0x59606d) };
+const RAMP = [0x2b5cff, 0x26c6da, 0x3fd45b, 0xf4e04d, 0xff8a1e, 0xff3b3b].map(c => new THREE.Color(c));
+
+// =====================================================================
+// Renderer, scene, camera
+// =====================================================================
+const view = $("#view");
+const canvas = $("#c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 600);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+controls.target.set(0, 4, 0);
+controls.maxDistance = 140;
+controls.minDistance = 4;
+controls.maxPolarAngle = Math.PI * 0.495;   // stay above the floor
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2c33, 1.7));
+const sun = new THREE.DirectionalLight(0xffffff, 2.3);
+sun.position.set(-14, 30, 16);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 90 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdfe6ff, 0.7);
+fill.position.set(18, 10, -14);
+scene.add(fill);
+
+new ResizeObserver(() => {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+}).observe(view);
+
+// =====================================================================
+// Machine model
+// =====================================================================
+const matAlu = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.55, roughness: 0.38 });
+const matDark = new THREE.MeshStandardMaterial({ color: 0x2b2d32, metalness: 0.25, roughness: 0.65 });
+const matBase = new THREE.MeshStandardMaterial({ color: 0x2f3136, roughness: 0.92 });
+const BASE_TOP = -0.6;
+
+function box(w, h, d, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+const machineGroup = new THREE.Group();
+scene.add(machineGroup);
+const bx0 = wx(0) - 2, bx1 = wx(G.xMaxIn) + 2;
+{
+  const base = box(bx1 - bx0, 0.4, 20, matBase, (bx0 + bx1) / 2, BASE_TOP - 0.2, 0);
+  base.castShadow = false;
+  machineGroup.add(base);
+  // Grid on the base, 1 in squares with a heavier line every 5 in.
+  const minor = [], major = [];
+  for (let x = Math.ceil(bx0); x <= bx1; x++) (x % 5 ? minor : major).push(x, BASE_TOP + 0.003, -10, x, BASE_TOP + 0.003, 10);
+  for (let z = -10; z <= 10; z++) (z % 5 ? minor : major).push(bx0, BASE_TOP + 0.003, z, bx1, BASE_TOP + 0.003, z);
+  for (const [pts, c] of [[minor, 0x3a3d44], [major, 0x4a4e57]]) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    machineGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: c })));
+  }
+  for (const z of [-8.6, 8.6]) machineGroup.add(box(bx1 - bx0 - 0.4, 0.35, 0.55, matAlu, (bx0 + bx1) / 2, BASE_TOP + 0.175, z));
+}
+
+// Turntable (rotates with A). Everything in the foam's frame is a child of `plate`.
+const plate = new THREE.Group();
+scene.add(plate);
+{
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 0.6, 96), matDark);
+  disc.position.y = -0.3;
+  disc.receiveShadow = true;
+  plate.add(disc);
+  const tex = new THREE.CanvasTexture(plateTexture());
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const top = new THREE.Mesh(new THREE.CircleGeometry(4.6, 96),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = 0.002;
+  top.receiveShadow = true;
+  plate.add(top);
+}
+function plateTexture() {
+  const S = 1024, c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d"), px = S / 2 / 4.6, o = S / 2;
+  g.fillStyle = "#3a3c42"; g.fillRect(0, 0, S, S);
+  g.strokeStyle = "#4b4e56"; g.lineWidth = 2;
+  for (let r = 1; r <= 4; r++) { g.beginPath(); g.arc(o, o, r * px, 0, Math.PI * 2); g.stroke(); }
+  for (let d = 0; d < 360; d += 5) {
+    const a = d * Math.PI / 180, long = d % 45 === 0;
+    const r0 = (long ? 4.0 : 4.3) * px, r1 = 4.55 * px;
+    g.strokeStyle = long ? "#8a8e98" : "#5a5e67"; g.lineWidth = long ? 4 : 2;
+    g.beginPath(); g.moveTo(o + Math.cos(a) * r0, o - Math.sin(a) * r0); g.lineTo(o + Math.cos(a) * r1, o - Math.sin(a) * r1); g.stroke();
+  }
+  // 0° mark on the plate's +X edge (canvas right = world +x, canvas up = machine +Y).
+  g.fillStyle = "#00ae42";
+  g.beginPath(); g.moveTo(o + 4.55 * px, o); g.lineTo(o + 4.1 * px, o - 0.2 * px); g.lineTo(o + 4.1 * px, o + 0.2 * px); g.fill();
+  g.fillStyle = "#6c707a"; g.font = `bold ${0.32 * px}px Segoe UI, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("RAS455", o, o + 3.4 * px);
+  return c;
+}
+
+// Gantry: two posts on the X carriage, wire carriages riding up and down on them.
+const gantry = new THREE.Group();
+const wireZ = new THREE.Group();
+const wireMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.8, roughness: 0.3, emissive: 0xff5a00, emissiveIntensity: 0 });
+const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 17.0, 12, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+const wireLight = new THREE.PointLight(0xff8a3a, 0, 10, 2);
+{
+  scene.add(gantry);
+  const yTop = wy(G.zMaxIn) + 1.4;
+  for (const z of [-8.6, 8.6]) {
+    gantry.add(box(0.8, yTop - BASE_TOP, 0.8, matAlu, 0, (yTop + BASE_TOP) / 2, z));
+    gantry.add(box(2.4, 0.45, 1.1, matDark, 0, BASE_TOP + 0.55, z));
+    wireZ.add(box(1.3, 0.9, 1.25, matDark, 0, 0, z));
+  }
+  gantry.add(box(0.8, 0.8, 18.0, matAlu, 0, yTop, 0));
+  const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 17.2, 8), wireMat);
+  wire.rotation.x = glow.rotation.x = Math.PI / 2;
+  wireZ.add(wire, glow, wireLight);
+  glow.visible = false;
+  gantry.add(wireZ);
+}
+function setWire(xIn, zIn, hot) {
+  gantry.position.x = wx(xIn);
+  wireZ.position.y = wy(zIn);
+  wireMat.emissiveIntensity = hot ? 2.4 : 0;
+  glow.visible = hot;
+  wireLight.intensity = hot ? 28 : 0;
+}
+
+// Lowest-wire line (the wire can't reach below it).
+const zLowLine = (() => {
+  const h = G.half + 0.35, y = G.zLow;
+  const g = new THREE.BufferGeometry().setFromPoints([[-h, -h], [h, -h], [h, h], [-h, h], [-h, -h]].map(([x, z]) => new THREE.Vector3(x, y, z)));
+  const l = new THREE.Line(g, new THREE.LineDashedMaterial({ color: 0xf0a020, dashSize: 0.3, gapSize: 0.2 }));
+  l.computeLineDistances();
+  scene.add(l);
+  return l;
+})();
+
+// Stock ghost (Prepare)
+const foamColor = new THREE.Color($("#foamColor").value);
+const stockGroup = new THREE.Group();
+const stockMat = new THREE.MeshStandardMaterial({ color: foamColor, transparent: true, opacity: 0.13, depthWrite: false, roughness: 1 });
+const stockBaseMat = new THREE.MeshStandardMaterial({ color: foamColor, roughness: 0.95 });
+{
+  // The wire can't reach the bottom of the cube, so that part is drawn solid: the
+  // part visibly sits on it. The cuttable part above is see-through.
+  const s = M.stock_in, zl = Math.min(Math.max(G.zLow, 0), s);
+  const upper = new THREE.Mesh(new THREE.BoxGeometry(s, s - zl, s), stockMat);
+  upper.position.y = zl + (s - zl) / 2;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(s, zl, s), stockBaseMat);
+  base.position.y = zl / 2;
+  base.castShadow = base.receiveShadow = true;
+  base.visible = zl > 0;
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(s, s, s)),
+    new THREE.LineBasicMaterial({ color: 0xd9a0ae, transparent: true, opacity: 0.55 }));
+  e.position.y = s / 2;
+  stockGroup.add(upper, base, e);
+  plate.add(stockGroup);
+}
+
+// Part (Prepare) and target ghost (Preview)
+// Double-sided: STLs often have some triangles wound the wrong way (Pawn.stl does), and this
+// lights each triangle from whichever side faces the camera, so the part never looks hollow.
+const partMat = new THREE.MeshStandardMaterial({ color: 0x00ae42, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide });
+let partMesh = null;
+const ghostMat = new THREE.MeshStandardMaterial({ color: 0x00ae42, transparent: true, opacity: 0.55, roughness: 0.6, side: THREE.DoubleSide, depthWrite: false });
+let ghostMesh = null;
+
+// =====================================================================
+// Camera views
+// =====================================================================
+const VIEWS = {
+  iso: [0.85, 0.62, 0.8], top: [0, 1, 0.0001],
+  front: [-1, 0.14, 0], rear: [1, 0.14, 0], left: [0, 0.14, -1], right: [0, 0.14, 1],
+};
+let camTween = null;
+// close = frame the stock (for looking at a part) instead of the whole machine.
+function setView(name, animate = true, close = false) {
+  // Close-up iso looks from the operator's side (X-), so the gantry parked at the far
+  // end stays behind the part instead of between it and the camera.
+  const dir = close && name === "iso" ? [-0.85, 0.6, 0.75] : VIEWS[name];
+  const d = new THREE.Vector3(...dir).normalize();
+  const target = new THREE.Vector3(0, close ? 3.5 : 4.5, 0);
+  const dist = close ? (name === "top" ? 18 : 21) : name === "top" ? 40 : 50;
+  const to = target.clone().addScaledVector(d, dist);
+  if (!animate) { camera.position.copy(to); controls.target.copy(target); controls.update(); return; }
+  camTween = { from: camera.position.clone(), fromT: controls.target.clone(), to, toT: target, t0: performance.now(), dur: 380 };
+}
+function stepTween(now) {
+  if (!camTween) return;
+  const k = Math.min(1, (now - camTween.t0) / camTween.dur), e = 1 - Math.pow(1 - k, 3);
+  // Move along a sphere around the target so the camera swings rather than cuts through the model.
+  const a = camTween.from.clone().sub(camTween.fromT), b = camTween.to.clone().sub(camTween.toT);
+  const len = THREE.MathUtils.lerp(a.length(), b.length(), e);
+  const dir = a.normalize().lerp(b.normalize(), e);
+  if (dir.lengthSq() < 1e-6) dir.copy(b);
+  controls.target.lerpVectors(camTween.fromT, camTween.toT, e);
+  camera.position.copy(controls.target).addScaledVector(dir.normalize(), len);
+  if (k >= 1) camTween = null;
+}
+setView("iso", false);
+for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => setView(b.dataset.view);
+
+// =====================================================================
+// Notifications
+// =====================================================================
+function note(kind, text, group = "misc", ttl = 0) {
+  const el = document.createElement("div");
+  el.className = `note ${kind}`;
+  el.dataset.group = group;
+  const t = document.createElement("div");
+  t.className = "t";
+  t.textContent = text;
+  const x = document.createElement("button");
+  x.textContent = "×";
+  x.title = "Dismiss";
+  x.onclick = () => el.remove();
+  el.append(t, x);
+  $("#notes").appendChild(el);
+  while ($("#notes").childElementCount > 5) $("#notes").firstChild.remove();
+  if (ttl) setTimeout(() => el.remove(), ttl);
+}
+function clearNotes(group) {
+  for (const el of document.querySelectorAll(`.note[data-group="${group}"]`)) el.remove();
+}
+
+// =====================================================================
+// Process settings (saved in this browser)
+// =====================================================================
+const SET_KEY = "volundr.slicer.v1";
+{
+  const sel = $("#passes");
+  for (const n of PASS_OPTIONS) sel.add(new Option(`${n}  (${(360 / n).toFixed(1)}°)`, n));
+  const saved = JSON.parse(localStorage.getItem(SET_KEY) || "{}");
+  $("#units").value = saved.units || "mm";
+  $("#scale").value = saved.scale || 1;
+  $("#fit").checked = !!saved.fit;
+  sel.value = PASS_OPTIONS.includes(+saved.passes) ? saved.passes : 8;
+  $("#kerf").value = saved.kerf ?? 0.03;
+  $("#offcut").checked = saved.offcut ?? true;
+  $("#partoff").checked = saved.partoff ?? true;
+  if (saved.foam) {
+    $("#foamColor").value = saved.foam;
+    foamColor.set(saved.foam);
+    stockMat.color.copy(foamColor);
+    stockBaseMat.color.copy(foamColor);
+  }
+}
+function settings() {
+  return {
+    units: $("#units").value, scale: Math.max(0.001, parseFloat($("#scale").value) || 1), fit: $("#fit").checked,
+    passes: +$("#passes").value, kerf: Math.max(0, parseFloat($("#kerf").value) || 0), offcut: $("#offcut").checked, partoff: $("#partoff").checked,
+    foam: $("#foamColor").value,
+  };
+}
+function onSettings() {
+  localStorage.setItem(SET_KEY, JSON.stringify(settings()));
+  $("#scale").disabled = $("#fit").checked;
+  $("#passHint").textContent = `${settings().passes} passes: each horizontal slice comes out as a ${settings().passes}-sided polygon. ` +
+    `The plate turns ${(360 / settings().passes).toFixed(1)}° between passes.`;
+  if (sim && sim.fromStl) markStale(true);
+  updatePart();
+}
+for (const id of ["units", "scale", "fit", "passes", "kerf", "offcut", "partoff"]) $("#" + id).addEventListener("input", onSettings);
+$("#foamColor").addEventListener("input", () => {
+  foamColor.set($("#foamColor").value);
+  stockMat.color.copy(foamColor);
+  stockBaseMat.color.copy(foamColor);
+  if (sim) { sim.lastFoamKey = null; renderSim(true); }
+  localStorage.setItem(SET_KEY, JSON.stringify(settings()));
+});
+for (const b of document.querySelectorAll("#subtabs button")) {
+  b.onclick = () => {
+    for (const o of document.querySelectorAll("#subtabs button")) o.classList.toggle("sel", o === b);
+    for (const p of document.querySelectorAll(".subpane")) p.hidden = p.dataset.sub !== b.dataset.sub;
+  };
+}
+$("#stockSize").textContent = `${M.stock_in} × ${M.stock_in} × ${M.stock_in} in`;
+$("#zLowTxt").textContent = `${G.zLow.toFixed(2)} in above plate`;
+$("#cutHTxt").textContent = `${G.cutH.toFixed(2)} in`;
+$("#safeDTxt").textContent = `${(2 * G.safeR).toFixed(2)} in`;
+$("#spCut").textContent = `${M.cut_speed} steps/s · ${(M.cut_speed / M.spi.Z * 60).toFixed(2)} in/min`;
+$("#spTravel").textContent = `${M.travel_speed} steps/s · ${(M.travel_speed / M.spi.X * 60).toFixed(1)} in/min`;
+$("#spTurn").textContent = `${M.travel_speed} steps/s · ${(M.travel_speed * 360 / M.steps_per_rev).toFixed(0)}°/s`;
+$("#machPill").textContent = M.measured ? "travel measured" : "travel not measured";
+$("#machPill").className = "pill " + (M.measured ? "ok" : "warn");
+$("#machSub").textContent = `X ${G.xMaxIn.toFixed(1)} in · Z ${G.zMaxIn.toFixed(1)} in · A ${M.steps_per_rev} steps/rev`;
+if (!M.measured) note("warn", "X and Z travel aren't measured yet, so the server can't slice. Measure them on the Device page.", "machine");
+
+// =====================================================================
+// STL import (Prepare)
+// =====================================================================
+let stl = null;   // { file, name, geom, height, radius, tris }
+
+async function loadStl(file) {
+  let geom;
+  try {
+    geom = new STLLoader().parse(await file.arrayBuffer());
+  } catch (e) {
+    return note("err", `Couldn't read ${file.name}: ${e.message || e}`, "stl");
+  }
+  const p = geom.attributes.position;
+  if (!p || !p.count) return note("err", `${file.name} has no triangles.`, "stl");
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+    if (z < z0) z0 = z; if (z > z1) z1 = z;
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  let radius = 0;
+  for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i) - cx, p.getY(i) - cy));
+  if (!(z1 > z0) || !(radius > 0)) return note("err", `${file.name} is flat.`, "stl");
+  // Some exporters write the whole mesh inside out; a negative signed volume gives it
+  // away, so flip every triangle. (Meshes with mixed winding are handled by the
+  // double-sided material.) Normals come from the geometry, not the file.
+  const arr = p.array;
+  let vol = 0;
+  for (let i = 0; i < arr.length; i += 9) {
+    const [ax, ay, az, bx, by, bz, qx, qy, qz] = arr.subarray(i, i + 9);
+    vol += ax * (by * qz - bz * qy) - ay * (bx * qz - bz * qx) + az * (bx * qy - by * qx);
+  }
+  if (vol < 0) {
+    for (let i = 0; i < arr.length; i += 9) {
+      for (let k = 0; k < 3; k++) { const t = arr[i + 3 + k]; arr[i + 3 + k] = arr[i + 6 + k]; arr[i + 6 + k] = t; }
+    }
+    p.needsUpdate = true;
+  }
+  geom.deleteAttribute("normal");
+  // Same placement as the server: spin axis through the XY box centre, bottom at the lowest wire.
+  geom.translate(-cx, -cy, -z0);
+  geom.rotateX(-Math.PI / 2);                 // model Z -> up
+  geom.computeVertexNormals();                // non-indexed, so these are flat face normals
+
+  if (partMesh) { plate.remove(partMesh); partMesh.geometry.dispose(); }
+  partMesh = new THREE.Mesh(geom, partMat);
+  partMesh.castShadow = partMesh.receiveShadow = true;
+  plate.add(partMesh);
+  stl = { file, name: file.name, geom, height: z1 - z0, radius, tris: p.count / 3 };
+  clearNotes("stl");
+
+  // Guess units: a part under 8 "mm" tall is almost certainly in inches.
+  if ($("#units").value === "mm" && stl.height < 8 && !$("#fit").checked) {
+    note("warn", `${file.name} is only ${stl.height.toFixed(2)} mm tall, so it's probably in inches. Change Model units if so.`, "stl", 9000);
+  }
+  $("#drop").hidden = true;
+  $("#sliceBtn").disabled = false;
+  renderObjects();
+  updatePart();
+  setMode("prepare");
+  setView("iso", true, true);
+  updateDoc();
+}
+
+function partScale() {
+  if (!stl) return null;
+  const s = settings(), u = UNIT_IN[s.units];
+  const lift = s.partoff ? s.kerf / 2 : 0;     // same as the slicer: the part-off cut runs just under the part
+  const scale = s.fit ? 0.98 * Math.min((G.cutH - lift) / (stl.height * u), G.safeR / (stl.radius * u)) : s.scale;
+  return { scale, lift, k: u * scale, h: stl.height * u * scale, d: 2 * stl.radius * u * scale };
+}
+
+function updatePart() {
+  const info = $("#partInfo");
+  clearNotes("fit");
+  if (!stl) { info.hidden = true; return; }
+  const ps = partScale();
+  partMesh.scale.setScalar(ps.k);
+  partMesh.position.y = G.zLow + ps.lift + 0.004;   // + a hair so its bottom doesn't flicker against the base
+  let state = "ok";
+  if (ps.h + ps.lift > G.cutH + 1e-6) {
+    state = "err";
+    note("err", `The part is ${ps.h.toFixed(2)} in tall but only ${G.cutH.toFixed(2)} in of the stock can be cut. Scale it down or turn on Fit to stock.`, "fit");
+  } else if (ps.d / 2 > G.half + 1e-6) {
+    state = "warn";
+    note("warn", `The part is ${ps.d.toFixed(2)} in across, wider than the ${M.stock_in} in stock: it will have flat sides.`, "fit");
+  } else if (ps.d / 2 > G.safeR + 1e-6) {
+    state = "warn";
+    note("warn", `The part is ${ps.d.toFixed(2)} in across. With the stock up to ${M.placement_tol_in} in off-centre, only ${(2 * G.safeR).toFixed(2)} in is guaranteed.`, "fit");
+  }
+  partMat.color.setHex(state === "err" ? 0xe5484d : state === "warn" ? 0xe0a33a : 0x00ae42);
+  $("#sliceBtn").disabled = state === "err";
+  info.hidden = mode !== "prepare";
+  info.innerHTML = `
+    <div class="kv"><span>Size</span><b>${ps.d.toFixed(2)} ⌀ × ${ps.h.toFixed(2)} in</b></div>
+    <div class="kv"><span>Scale</span><b>${ps.scale.toFixed(3)}×${settings().fit ? " (fit)" : ""}</b></div>
+    <div class="kv"><span>Model</span><b>${stl.height.toFixed(2)} ${settings().units} tall</b></div>
+    <div class="kv"><span>Triangles</span><b>${stl.tris.toLocaleString()}</b></div>`;
+  renderObjects();
+}
+
+function renderObjects() {
+  const list = $("#objList");
+  if (!stl) { list.innerHTML = `<div class="empty">No part loaded</div>`; return; }
+  const ps = partScale();
+  list.innerHTML = `<div class="obj">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7z"/><path d="M2.5 4.5L8 7.5l5.5-3M8 7.5v7"/></svg>
+    <span class="nm"></span><span class="dm">${ps.d.toFixed(2)}×${ps.h.toFixed(2)}</span>
+    <button title="Remove part" id="objDel">✕</button></div>`;
+  $(".nm", list).textContent = stl.name;
+  $(".nm", list).title = stl.name;
+  $("#objDel").onclick = removePart;
+}
+function removePart() {
+  if (partMesh) { plate.remove(partMesh); partMesh.geometry.dispose(); partMesh = null; }
+  stl = null;
+  clearNotes("fit");
+  $("#sliceBtn").disabled = true;
+  $("#drop").hidden = mode !== "prepare";
+  renderObjects();
+  updatePart();
+  updateDoc();
+}
+
+$("#tbImport").onclick = $("#dropImport").onclick = () => $("#stlInput").click();
+$("#stlInput").addEventListener("change", e => { if (e.target.files[0]) loadStl(e.target.files[0]); e.target.value = ""; });
+$("#tbGcode").onclick = () => $("#gcInput").click();
+$("#gcInput").addEventListener("change", e => { if (e.target.files[0]) openGcode(e.target.files[0]); e.target.value = ""; });
+view.addEventListener("dragover", e => { e.preventDefault(); view.classList.add("dragging"); });
+view.addEventListener("dragleave", e => { if (e.target === view || !view.contains(e.relatedTarget)) view.classList.remove("dragging"); });
+view.addEventListener("drop", e => {
+  e.preventDefault();
+  view.classList.remove("dragging");
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  if (/\.stl$/i.test(f.name)) loadStl(f);
+  else if (/\.(gcode|nc|txt)$/i.test(f.name)) openGcode(f);
+  else note("err", "Drop an .stl or .gcode file.", "stl", 5000);
+});
+
+// =====================================================================
+// Slicing (server) and G-code loading
+// =====================================================================
+function busy(text) { $("#busy").hidden = !text; if (text) $("#busyText").textContent = text; }
+
+async function slice() {
+  if (!stl) return;
+  const s = settings();
+  const form = new FormData();
+  form.append("stl", stl.file);
+  form.append("units", s.units);
+  form.append("scale", String(s.scale));
+  form.append("fit", s.fit ? "1" : "0");
+  form.append("passes", String(s.passes));
+  form.append("kerf", String(s.kerf));
+  form.append("offcut_pause", s.offcut ? "1" : "0");
+  form.append("part_off", s.partoff ? "1" : "0");
+  clearNotes("slice");
+  busy("Slicing…");
+  try {
+    const r = await fetch("/api/slice", { method: "POST", body: form });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      for (const w of data.plan?.warnings || []) note("warn", w, "slice");
+      throw new Error(data.error || r.statusText);
+    }
+    for (const w of data.program.warnings || []) note("warn", w, "slice");
+    busy("Building simulation…");
+    await loadProgramText(data.program, true);
+    setMode("preview");
+  } catch (e) {
+    note("err", `Slicing failed: ${e.message}`, "slice");
+  } finally {
+    busy(null);
+  }
+}
+
+async function openGcode(file) {
+  const form = new FormData();
+  form.append("file", file);
+  clearNotes("slice");
+  busy("Loading G-code…");
+  try {
+    const r = await fetch("/api/gcode", { method: "POST", body: form });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    await loadProgramText(data.program, false);
+    setMode("preview");
+  } catch (e) {
+    note("err", `Couldn't load ${file.name}: ${e.message}`, "slice");
+  } finally {
+    busy(null);
+  }
+}
+
+async function loadProgramText(summary, fromStl) {
+  const r = await fetch("/api/program.gcode");
+  if (!r.ok) throw new Error("the server has no program loaded");
+  buildSim(parseGcode(await r.text()), summary, fromStl);
+}
+
+$("#sliceBtn").onclick = slice;
+
+// Client-side copy of host/gcode.py's reader (only what the simulator needs).
+function parseGcode(text) {
+  const ops = [];
+  let kerf = null, partOff = false;
+  const WORD = /([A-Z])\s*(-?\d+(?:\.\d*)?|-?\.\d+)/g;
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const ci = raw.indexOf(";");
+    const comment = ci >= 0 ? raw.slice(ci + 1) : "";
+    if (kerf === null) { const km = comment.match(/kerf\s+([\d.]+)\s*in/i); if (km) kerf = +km[1]; }
+    if (/^\s*part-off/i.test(comment)) partOff = true;
+    const line = (ci >= 0 ? raw.slice(0, ci) : raw).replace(/\(.*?\)/g, "").trim().toUpperCase();
+    if (!line) return;
+    const vals = {}, codes = [];
+    for (const [, l, n] of line.matchAll(WORD)) {
+      if (l === "G" || l === "M") codes.push(l + Math.trunc(+n));
+      else vals[l] = +n;
+    }
+    for (const c of codes) {
+      if (c === "G0" || c === "G1") {
+        if ("A" in vals) ops.push({ k: "rot", ln: i + 1, a: vals.A, po: partOff });
+        else if ("X" in vals || "Z" in vals) ops.push({ k: "move", ln: i + 1, x: vals.X, z: vals.Z, f: vals.F, cut: c === "G1" });
+      } else if (c === "M0" || c === "M1") ops.push({ k: "pause", ln: i + 1, msg: comment.trim() || "paused" });
+      else if (c === "M2" || c === "M30") ops.push({ k: "end", ln: i + 1 });
+    }
+  });
+  return { ops, kerf };
+}
+
+// =====================================================================
+// Simulation: timeline built the same way server.py streams the program
+// =====================================================================
+let sim = null;
+
+function buildTimeline(gc) {
+  const spiX = M.spi.X, spiZ = M.spi.Z, TS = M.travel_speed;
+  let x = G.load.x, z = G.load.z, a = 0, t = 0;
+  const segs = [], groups = [], pauses = [];
+  const start = { x, z };
+  let g = { a, segs: [], t0: 0, t1: 0 };
+  groups.push(g);
+  for (const op of gc.ops) {
+    if (op.k === "move") {
+      const x1 = op.x ?? x, z1 = op.z ?? z;
+      const dx = Math.round(x1 * spiX) - Math.round(x * spiX), dz = Math.round(z1 * spiZ) - Math.round(z * spiZ);
+      const dom = Math.max(Math.abs(dx), Math.abs(dz));
+      if (!dom) { x = x1; z = z1; continue; }
+      let v = TS;
+      if (op.f) v = dom / (Math.hypot(dx / spiX, dz / spiZ) / (op.f / 60));
+      v = Math.max(0.01, Math.min(v, TS));
+      const s = { k: "move", t0: t, t1: t + dom / v, x0: x, z0: z, x1, z1, a, cut: op.cut, g: groups.length - 1, ln: op.ln };
+      segs.push(s);
+      g.segs.push(s);
+      t = s.t1;
+      g.t1 = t;
+      x = x1; z = z1;
+    } else if (op.k === "rot") {
+      const steps = Math.abs(Math.round(op.a / 360 * M.steps_per_rev) - Math.round(a / 360 * M.steps_per_rev));
+      if (steps) segs.push({ k: "rot", t0: t, t1: t + steps / TS, a0: a, a1: op.a, x, z, ln: op.ln });
+      t += steps / TS;
+      a = op.a;
+      if (g.segs.length) { g = { a, segs: [], t0: t, t1: t, partOff: !!op.po }; groups.push(g); }
+      else { g.a = a; g.t0 = g.t1 = t; g.partOff = !!op.po; }
+    } else if (op.k === "pause") {
+      pauses.push({ t, msg: op.msg, ln: op.ln });
+    } else if (op.k === "end") break;
+  }
+  if (!g.segs.length && groups.length > 1) groups.pop();
+  return { segs, groups, pauses, T: t, start, kerf: gc.kerf };
+}
+
+// ---- foam: one convex polygon per level, in the plate's frame (machine X/Y) ----
+// A vertex carries the id of the edge that starts at it: 0-3 = the stock's sides,
+// 4 + group = the wire cut made in that group. The mesh builder lofts adjacent levels
+// whose edge ids match, so the cut faces come out smooth instead of stair-stepped.
+const CUT_ID = 4;
+function initialPolys(nl) {
+  const s = G.half;
+  const sq = [[s, s, 0], [-s, s, 1], [-s, -s, 2], [s, -s, 3]];
+  return Array.from({ length: nl }, () => sq);
+}
+
+function clipPoly(poly, ux, uy, d, id) {
+  let out = false;
+  for (const p of poly) if (p[0] * ux + p[1] * uy - d > 1e-9) { out = true; break; }
+  if (!out) return poly;
+  const res = [];
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    const da = a[0] * ux + a[1] * uy - d, db = b[0] * ux + b[1] * uy - d;
+    const ain = da <= 1e-9, bin = db <= 1e-9;
+    if (ain) res.push([a[0], a[1], a[2]]);
+    if (ain && !bin) {
+      const t = da / (da - db);
+      if (t < 1e-9) res[res.length - 1][2] = id;
+      else res.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), id]);
+    } else if (!ain && bin) {
+      const t = da / (da - db);
+      if (t < 1 - 1e-9) res.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2]]);
+    }
+  }
+  if (res.length < 3) return null;
+  // Drop slivers: step rounding leaves strips a few thousandths thick along the centre
+  // line, which real foam wouldn't keep. Mean thickness ~ 2 * area / perimeter.
+  let ar = 0, per = 0;
+  for (let i = 0; i < res.length; i++) {
+    const p = res[i], q = res[(i + 1) % res.length];
+    ar += p[0] * q[1] - q[0] * p[1];
+    per += Math.hypot(q[0] - p[0], q[1] - p[1]);
+  }
+  ar /= 2;
+  return ar < 1e-5 || 2 * ar / per < 0.02 ? null : res;
+}
+
+// Smallest wire offset (from the plate centre) reached at each level's mid-height by
+// cutting moves in `segs` up to time tLimit. Everything beyond that offset is cut away.
+function levelMins(segs, tLimit, out) {
+  const nl = out.length;
+  for (const s of segs) {
+    if (s.t0 > tLimit) break;
+    if (!s.cut) continue;          // travel moves run in air: they never remove foam
+    let x1 = s.x1, z1 = s.z1;
+    if (s.t1 > tLimit) {
+      const f = (tLimit - s.t0) / (s.t1 - s.t0);
+      x1 = s.x0 + (s.x1 - s.x0) * f;
+      z1 = s.z0 + (s.z1 - s.z0) * f;
+    }
+    const w0 = wx(s.x0), w1 = wx(x1), h0 = wy(s.z0), h1 = wy(z1);
+    const lo = Math.min(h0, h1), hi = Math.max(h0, h1);
+    const i0 = Math.max(0, Math.ceil(lo / DH - 0.5)), i1 = Math.min(nl - 1, Math.floor(hi / DH - 0.5));
+    for (let i = i0; i <= i1; i++) {
+      const w = hi - lo < 1e-9 ? Math.min(w0, w1) : w0 + (w1 - w0) * ((i + 0.5) * DH - h0) / (h1 - h0);
+      if (w < out[i]) out[i] = w;
+    }
+  }
+}
+
+function applyMins(polys, mins, aDeg, id) {
+  const th = -aDeg * Math.PI / 180, ux = Math.cos(th), uy = Math.sin(th), hk = sim.halfKerf;
+  return polys.map((p, i) => (p && isFinite(mins[i])) ? clipPoly(p, ux, uy, mins[i] - hk, id) : p);
+}
+
+function polysAtGroupStart(gi) {
+  if (sim.cache.g === gi) return sim.cache.polys;
+  let base = Math.floor(gi / CK) * CK;
+  while (!sim.cp.has(base)) base -= CK;
+  let polys = sim.cp.get(base);
+  for (let g = base; g < gi; g++) {
+    polys = applyMins(polys, sim.groupMins[g], sim.groups[g].a, CUT_ID + g);
+    if ((g + 1) % CK === 0 && !sim.cp.has(g + 1)) sim.cp.set(g + 1, polys);
+  }
+  sim.cache = { g: gi, polys };
+  return polys;
+}
+
+function lastAtOrBefore(arr, t, key = "t0") {
+  let lo = 0, hi = arr.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid][key] <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return ans;
+}
+
+function foamAt(t) {
+  const gi = Math.max(0, lastAtOrBefore(sim.groups, t));
+  const base = polysAtGroupStart(gi);
+  const mins = sim.tmpMins.fill(Infinity);
+  levelMins(sim.groups[gi].segs, t, mins);
+  return applyMins(base, mins, sim.groups[gi].a, CUT_ID + gi);
+}
+
+// ---- foam mesh: stacked slabs, rebuilt into reusable buffers ----
+class FoamMesh {
+  constructor() {
+    this.cap = 0;
+    this.geom = new THREE.BufferGeometry();
+    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    this.mesh = new THREE.Mesh(this.geom, this.mat);
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+  }
+  ensure(nv) {
+    if (nv <= this.cap) return;
+    this.cap = Math.ceil(nv * 1.5);
+    for (const name of ["position", "normal", "color"]) {
+      const attr = new THREE.BufferAttribute(new Float32Array(this.cap * 3), 3);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      this.geom.setAttribute(name, attr);
+    }
+  }
+  // Levels from liftFrom up are drawn `lift` higher: the part once it's cut free.
+  update(polys, liftFrom = Infinity, lift = 0) {
+    const nl = polys.length;
+    // up[i]: index offset that lines polys[i+1] up with polys[i] (same edges in the same
+    // order), or -1 if the two levels differ in shape and need a step between them.
+    const up = new Int32Array(nl).fill(-1);
+    let nv = 0;
+    for (let i = 0; i < nl; i++) {
+      const p = polys[i];
+      if (!p) continue;
+      up[i] = i + 1 < nl && !(lift && i + 1 === liftFrom) ? align(p, polys[i + 1]) : -1;
+      nv += 24 * p.length;
+    }
+    this.ensure(Math.max(nv, 3));
+    const P = this.geom.attributes.position.array, N = this.geom.attributes.normal.array, C = this.geom.attributes.color.array;
+    const stock = foamColor, cut = foamColor.clone().multiplyScalar(0.8).lerp(new THREE.Color(0xc0603a), 0.12);
+    const cap = foamColor.clone().multiplyScalar(1.04);
+    let o = 0;
+    const put = (x, y, z, nx, ny, nz, c) => {
+      P[o] = x; P[o + 1] = y; P[o + 2] = z;
+      N[o] = nx; N[o + 1] = ny; N[o + 2] = nz;
+      C[o] = c.r; C[o + 1] = c.g; C[o + 2] = c.b;
+      o += 3;
+    };
+    // Quad a0-b0 (lower) to a1-b1 (upper), points as [x, y, z] in world coordinates.
+    const quad = (a0, b0, b1, a1, c) => {
+      const ex = b1[0] - a0[0], ey = b1[1] - a0[1], ez = b1[2] - a0[2];
+      const fx = a1[0] - b0[0], fy = a1[1] - b0[1], fz = a1[2] - b0[2];
+      let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+      const L = Math.hypot(nx, ny, nz);
+      if (L < 1e-12) return;
+      nx /= L; ny /= L; nz /= L;
+      put(...a0, nx, ny, nz, c); put(...b0, nx, ny, nz, c); put(...b1, nx, ny, nz, c);
+      put(...a0, nx, ny, nz, c); put(...b1, nx, ny, nz, c); put(...a1, nx, ny, nz, c);
+    };
+    const wall = (p, ya, yb) => {
+      const n = p.length;
+      for (let j = 0; j < n; j++) {
+        const a = p[j], b = p[(j + 1) % n];
+        quad([a[0], ya, -a[1]], [b[0], ya, -b[1]], [b[0], yb, -b[1]], [a[0], yb, -a[1]], a[2] >= CUT_ID ? cut : stock);
+      }
+    };
+    const fan = (p, y, upward, c) => {
+      const ny = upward ? 1 : -1;
+      for (let j = 1; j < p.length - 1; j++) {
+        const q = upward ? [p[0], p[j], p[j + 1]] : [p[0], p[j + 1], p[j]];
+        for (const v of q) put(v[0], y, -v[1], 0, ny, 0, c);
+      }
+    };
+    for (let i = 0; i < nl; i++) {
+      const p = polys[i];
+      if (!p) continue;
+      const n = p.length, y0 = i * DH + (i >= liftFrom ? lift : 0), yc = y0 + DH / 2, y1 = y0 + DH;
+      const k = up[i];
+      if (k >= 0) {
+        // Loft from this level's mid-height to the next one's.
+        const q = polys[i + 1];
+        for (let j = 0; j < n; j++) {
+          const a = p[j], b = p[(j + 1) % n], a1 = q[(j + k) % n], b1 = q[(j + 1 + k) % n];
+          quad([a[0], yc, -a[1]], [b[0], yc, -b[1]], [b1[0], yc + DH, -b1[1]], [a1[0], yc + DH, -a1[1]], a[2] >= CUT_ID ? cut : stock);
+        }
+      } else {
+        wall(p, yc, y1);
+        fan(p, y1, true, cap);
+      }
+      if (i === 0 || up[i - 1] < 0) {
+        wall(p, y0, yc);
+        fan(p, y0, false, stock);
+      }
+    }
+    for (const name of ["position", "normal", "color"]) {
+      const attr = this.geom.attributes[name];
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, o);
+      attr.needsUpdate = true;
+    }
+    this.geom.setDrawRange(0, o / 3);
+  }
+}
+function align(a, b) {
+  if (!a || !b || a.length !== b.length) return -1;
+  const n = a.length, k = b.findIndex(v => v[2] === a[0][2]);
+  if (k < 0) return -1;
+  for (let j = 1; j < n; j++) if (b[(j + k) % n][2] !== a[j][2]) return -1;
+  return k;
+}
+const foam = new FoamMesh();
+plate.add(foam.mesh);
+foam.mesh.visible = false;
+
+let paths = null;
+
+function buildSim(gc, summary, fromStl) {
+  disposeSim();
+  const tl = buildTimeline(gc);
+  if (!tl.segs.length) { note("err", "That program has no moves.", "slice"); return; }
+  const nl = Math.ceil(M.stock_in / DH - 1e-9);
+  const kerf = tl.kerf ?? summary?.kerf_in ?? 0.03;
+  sim = { ...tl, summary: summary || {}, fromStl, kerf, halfKerf: kerf / 2, nl, cache: { g: -1, polys: null },
+    tmpMins: new Float32Array(nl), lastFoamKey: null };
+  sim.cp = new Map([[0, initialPolys(nl)]]);
+  sim.groupMins = sim.groups.map(g => { const m = new Float32Array(nl).fill(Infinity); levelMins(g.segs, Infinity, m); return m; });
+  sim.moveSegs = sim.segs.filter(s => s.k === "move");
+  sim.passList = sim.groups.filter(g => g.segs.some(s => s.cut));
+  sim.poGroup = sim.passList.find(g => g.partOff);
+  sim.regularPasses = sim.passList.length - (sim.poGroup ? 1 : 0);
+  if (sim.poGroup) {
+    const cuts = sim.poGroup.segs.filter(s => s.cut);
+    sim.poEnd = Math.max(...cuts.map(s => s.t1));
+    sim.poLevel = Math.round(wy(cuts[0].z0) / DH);     // first foam level above the cut
+  }
+  sim.passOf = new Map(sim.passList.map((g, i) => [g, i]));
+  let cutT = 0, trvT = 0, turnT = 0;
+  for (const s of sim.segs) {
+    const d = s.t1 - s.t0;
+    if (s.k === "rot") turnT += d; else if (s.cut) cutT += d; else trvT += d;
+  }
+  sim.times = { cutT, trvT, turnT };
+
+  // Toolpaths, drawn in the plate's frame so they turn with it: one layer for
+  // cutting moves and one for travel, so each can be hidden from the legend.
+  paths = new THREE.Group();
+  for (const k of ["cut", "travel"]) {
+    const ms = sim.moveSegs.filter(s => s.cut === (k === "cut")), pos = new Float32Array(ms.length * 6);
+    ms.forEach((s, i) => {
+      const th = -s.a * Math.PI / 180, c = Math.cos(th), sn = Math.sin(th);
+      const w0 = wx(s.x0), w1 = wx(s.x1);
+      pos.set([w0 * c, wy(s.z0), -w0 * sn, w1 * c, wy(s.z1), -w1 * sn], i * 6);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(ms.length * 6), 3));
+    const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: k === "cut" ? 0.95 : 0.7 }));
+    l.frustumCulled = false;
+    l.userData = { k, segs: ms };
+    l.visible = layerOn[k];
+    paths.add(l);
+  }
+  plate.add(paths);
+  colorPaths();
+
+  // Target ghost: the slicer's profile turned into a solid of revolution.
+  const prof = summary?.profile;
+  if (prof && prof.length > 1) {
+    const pts = [new THREE.Vector2(0, G.zLow + prof[0][0])];
+    for (const [h, r] of prof) pts.push(new THREE.Vector2(Math.max(r, 1e-4), G.zLow + h));
+    pts.push(new THREE.Vector2(0, G.zLow + prof[prof.length - 1][0]));
+    ghostMesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 96), ghostMat);
+    ghostMesh.renderOrder = 2;
+    plate.add(ghostMesh);
+  }
+  $("#tgTarget").disabled = !ghostMesh;
+
+  // Timeline + pass slider + legend
+  const N = sim.passList.length;
+  $("#passRange").max = Math.max(1, N);
+  $("#vTop").textContent = N;
+  $("#scrub").max = sim.T;
+  $("#tEnd").textContent = fmtClock(sim.T);
+  $("#ticks").innerHTML = sim.pauses.map(p => `<i style="left:${(p.t / sim.T * 100).toFixed(3)}%" title="Offcut pause"></i>`).join("");
+  const sel = $("#speedSel");
+  sel.innerHTML = "";
+  const speeds = [1, 10, 60, 300, 1000, 3000, 10000];
+  for (const s of speeds) sel.add(new Option(`${s}×`, s));
+  const want = sim.T / 90;                       // whole job in about a minute and a half
+  sel.value = speeds.find(s => s >= want) || speeds[speeds.length - 1];
+  const tot = sim.T || 1;
+  $("#lgCutT").textContent = fmtDur(cutT); $("#lgCutP").textContent = pct(cutT / tot);
+  $("#lgTrvT").textContent = fmtDur(trvT); $("#lgTrvP").textContent = pct(trvT / tot);
+  $("#lgTurnT").textContent = fmtDur(turnT); $("#lgTurnP").textContent = pct(turnT / tot);
+  $("#lgTotal").textContent = fmtDur(sim.T);
+  const R = sim.regularPasses;
+  $("#lgPasses").textContent = `${R}${R ? ` × ${(360 / R).toFixed(1)}°` : ""}${sim.poGroup ? " + part-off" : ""}`;
+  $("#lgPassN").textContent = `pass ${sim.regularPasses}`;
+  $("#lgPauses").textContent = sim.pauses.length;
+  $("#lgKerf").textContent = `${sim.kerf} in`;
+
+  simT = 0;
+  playing = false;
+  $("#previewTab").disabled = false;
+  $("#sendBtn").classList.remove("off");
+  markStale(false);
+  sim.name = summary?.name || "program";
+  updateDoc();
+  renderSim(true);
+}
+
+function disposeSim() {
+  if (paths) {
+    plate.remove(paths);
+    for (const l of paths.children) { l.geometry.dispose(); l.material.dispose(); }
+    paths = null;
+  }
+  if (ghostMesh) { plate.remove(ghostMesh); ghostMesh.geometry.dispose(); ghostMesh = null; }
+  sim = null;
+}
+
+function colorPaths() {
+  if (!paths) return;
+  const scheme = $("#scheme").value;
+  const N = Math.max(1, sim.passList.length - 1), tmp = new THREE.Color();
+  for (const l of paths.children) {
+    const C = l.geometry.attributes.color.array;
+    l.userData.segs.forEach((s, i) => {
+      let c;
+      if (scheme === "pass") {
+        const pi = sim.passOf.get(sim.groups[s.g]);
+        if (!s.cut || pi === undefined) c = COL.dim;
+        else {
+          const f = pi / N * (RAMP.length - 1), k = Math.min(RAMP.length - 2, Math.floor(f));
+          c = tmp.copy(RAMP[k]).lerp(RAMP[k + 1], f - k);
+        }
+      } else c = s.cut ? COL.cut : COL.travel;
+      C.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
+    });
+    l.geometry.attributes.color.needsUpdate = true;
+  }
+  $("#lgType").hidden = scheme !== "type";
+  $("#lgPass").hidden = scheme !== "pass";
+}
+$("#scheme").addEventListener("change", colorPaths);
+const layerOn = { cut: true, travel: true };
+for (const row of document.querySelectorAll(".lgrow")) {
+  row.onclick = () => {
+    const k = row.dataset.k;
+    layerOn[k] = !layerOn[k];
+    row.classList.toggle("off", !layerOn[k]);
+    if (paths) for (const l of paths.children) if (l.userData.k === k) l.visible = layerOn[k];
+  };
+}
+
+// ---- state at time t ----
+function wireAt(t) {
+  const i = lastAtOrBefore(sim.segs, t);
+  if (i < 0) return { x: sim.start.x, z: sim.start.z, a: 0, kind: "idle", ln: null };
+  const s = sim.segs[i];
+  const f = s.t1 > s.t0 ? Math.min(1, (t - s.t0) / (s.t1 - s.t0)) : 1;
+  const active = t < s.t1;
+  if (s.k === "rot") return { x: s.x, z: s.z, a: s.a0 + (s.a1 - s.a0) * f, kind: active ? "turn" : "idle", ln: s.ln };
+  return { x: s.x0 + (s.x1 - s.x0) * f, z: s.z0 + (s.z1 - s.z0) * f, a: s.a,
+    kind: !active ? (t >= sim.T ? "done" : "idle") : s.cut ? "cut" : "travel", ln: s.ln };
+}
+
+let simT = 0, playing = false, lastUi = 0, draggingScrub = false, draggingPass = false;
+
+function renderSim(force = false) {
+  if (!sim) return;
+  const w = wireAt(simT);
+  if (mode === "preview") {
+    setWire(w.x, w.z, w.kind === "cut");
+    plate.rotation.y = w.a * Math.PI / 180;
+  }
+  // Foam: only rebuild when the cut state can have changed.
+  const gi = Math.max(0, lastAtOrBefore(sim.groups, simT));
+  const key = `${gi}:${w.kind === "cut" || w.kind === "travel" ? simT : lastAtOrBefore(sim.segs, simT)}`;
+  if (force || key !== sim.lastFoamKey) {
+    sim.lastFoamKey = key;
+    foam.update(foamAt(simT), sim.poLevel, sim.poEnd !== undefined && simT >= sim.poEnd ? 0.15 : 0);
+  }
+  for (const l of paths.children) l.geometry.setDrawRange(0, (lastAtOrBefore(l.userData.segs, simT) + 1) * 2);
+
+  const now = performance.now();
+  if (!force && now - lastUi < 66) return;
+  lastUi = now;
+  if (!draggingScrub) $("#scrub").value = simT;
+  $("#tNow").textContent = fmtClock(simT);
+  const N = sim.passList.length;
+  const cur = sim.passList.filter(g => g.t0 <= simT && g.segs.some(s => s.cut && s.t0 <= simT)).length;
+  if (!draggingPass) $("#passRange").value = cur;
+  placeBubble(cur, N);
+  const st = $("#lgState");
+  st.textContent = { cut: "cutting", travel: "travel", turn: "plate turn", idle: simT >= sim.T ? "done" : "idle", done: "done" }[w.kind];
+  st.className = "state " + (w.kind === "idle" && simT >= sim.T ? "done" : w.kind);
+  const R = sim.regularPasses;
+  $("#lgPass1").textContent = cur > R ? "part-off" : `${cur} / ${R}`;
+  $("#lgXZ").textContent = `${w.x.toFixed(3)} / ${w.z.toFixed(3)} in`;
+  $("#lgA").textContent = `${(((w.a % 360) + 360) % 360).toFixed(1)}°`;
+  $("#lgLine").textContent = w.ln ?? "—";
+}
+
+function placeBubble(k, N) {
+  const r = $("#passRange"), b = $("#passBubble");
+  const f = N ? k / Math.max(1, +r.max) : 0;
+  const thumb = 16;
+  b.style.bottom = `calc(${thumb / 2}px + ${f.toFixed(4)} * (100% - ${thumb}px))`;
+  b.textContent = k === 0 ? "start" : sim && k > sim.regularPasses ? "part-off" : `${k}`;
+}
+
+// ---- controls ----
+function setPlaying(on) {
+  if (!sim) return;
+  if (on && simT >= sim.T) simT = 0;
+  playing = on;
+  $("#playIcon").innerHTML = on ? `<rect x="3.5" y="2.5" width="3" height="11" rx=".6"/><rect x="9.5" y="2.5" width="3" height="11" rx=".6"/>`
+                                : `<path d="M4 2.5v11l10-5.5z"/>`;
+}
+function seek(t) {
+  if (!sim) return;
+  simT = Math.max(0, Math.min(sim.T, t));
+  renderSim(true);
+}
+$("#playBtn").onclick = () => setPlaying(!playing);
+$("#toStart").onclick = () => { setPlaying(false); seek(0); };
+$("#toEnd").onclick = () => { setPlaying(false); seek(sim ? sim.T : 0); };
+$("#scrub").addEventListener("pointerdown", () => { draggingScrub = true; });
+$("#scrub").addEventListener("pointerup", () => { draggingScrub = false; });
+$("#scrub").addEventListener("input", e => seek(+e.target.value));
+$("#passRange").addEventListener("pointerdown", () => { draggingPass = true; });
+$("#passRange").addEventListener("pointerup", () => { draggingPass = false; });
+$("#passRange").addEventListener("input", e => seekPass(+e.target.value));
+function seekPass(k) {
+  if (!sim) return;
+  const N = sim.passList.length;
+  k = Math.max(0, Math.min(N, k));
+  seek(k === 0 ? 0 : sim.passList[k - 1].t1);
+}
+
+// =====================================================================
+// Modes and toggles
+// =====================================================================
+let mode = "prepare";
+const toggles = { gantry: true, stock: true, paths: true, target: false };
+
+function setMode(m) {
+  if (m === "preview" && !sim) return;
+  mode = m;
+  for (const t of document.querySelectorAll(".tab[data-mode]")) t.classList.toggle("sel", t.dataset.mode === m);
+  const prev = m === "preview";
+  view.classList.toggle("prep", !prev);
+  for (const id of ["legend", "vslider", "timeline"]) $("#" + id).hidden = !prev;
+  $("#tgPaths").hidden = $("#tgTarget").hidden = !prev;
+  $("#tgStock").hidden = prev;
+  $("#drop").hidden = prev || !!stl;
+  $("#partInfo").hidden = prev || !stl;
+  if (!prev) { setPlaying(false); plate.rotation.y = 0; setWire(G.load.x, G.load.z, false); }
+  applyVisibility();
+  if (prev) renderSim(true);
+}
+function applyVisibility() {
+  const prev = mode === "preview";
+  gantry.visible = toggles.gantry;
+  stockGroup.visible = !prev && toggles.stock;
+  zLowLine.visible = !prev || toggles.target;
+  if (partMesh) partMesh.visible = !prev;
+  foam.mesh.visible = prev;
+  if (paths) paths.visible = prev && toggles.paths;
+  if (ghostMesh) ghostMesh.visible = prev && toggles.target;
+  // X-ray: see the target through the foam
+  foam.mat.transparent = prev && toggles.target;
+  foam.mat.opacity = prev && toggles.target ? 0.45 : 1;
+  foam.mat.depthWrite = !(prev && toggles.target);
+  foam.mat.needsUpdate = true;
+  for (const [id, k] of [["tgGantry", "gantry"], ["tgStock", "stock"], ["tgPaths", "paths"], ["tgTarget", "target"]])
+    $("#" + id).classList.toggle("on", toggles[k]);
+}
+for (const [id, k] of [["tgGantry", "gantry"], ["tgStock", "stock"], ["tgPaths", "paths"], ["tgTarget", "target"]])
+  $("#" + id).onclick = () => { toggles[k] = !toggles[k]; applyVisibility(); };
+for (const t of document.querySelectorAll(".tab[data-mode]")) t.onclick = () => setMode(t.dataset.mode);
+
+function markStale(on) {
+  if (sim) sim.stale = on;
+  updateDoc();
+}
+function updateDoc() {
+  const d = $("#doc");
+  const parts = [];
+  if (stl) parts.push(`<b></b>`);
+  d.innerHTML = parts.join("");
+  if (stl) $("b", d).textContent = stl.name;
+  if (sim) {
+    const s = document.createElement("span");
+    s.textContent = `${stl ? "  ·  " : ""}program: ${sim.name}`;
+    d.appendChild(s);
+    if (sim.stale) {
+      const w = document.createElement("span");
+      w.className = "stale";
+      w.textContent = "settings changed: slice again";
+      d.appendChild(w);
+    }
+  }
+  if (!stl && !sim) d.textContent = "No part loaded";
+}
+
+// =====================================================================
+// Keyboard (Bambu-style view keys)
+// =====================================================================
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input, select, textarea")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") { e.preventDefault(); $("#stlInput").click(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const v = { 0: "iso", 1: "top", 3: "front", 4: "rear", 5: "left", 6: "right" }[e.key];
+  if (v) { setView(v); return; }
+  if (mode !== "preview" || !sim) return;
+  if (e.key === " ") { e.preventDefault(); setPlaying(!playing); }
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    e.preventDefault();
+    seekPass(+$("#passRange").value + (e.key === "ArrowUp" ? 1 : -1));
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    seek(simT + (e.key === "ArrowRight" ? 1 : -1) * sim.T / 200);
+  } else if (e.key === "Home") seek(0);
+  else if (e.key === "End") seek(sim.T);
+});
+
+// =====================================================================
+// Main loop
+// =====================================================================
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (sim && playing && mode === "preview") {
+    const before = simT;
+    simT = Math.min(sim.T, simT + dt * +$("#speedSel").value);
+    for (const p of sim.pauses) if (p.t > before && p.t <= simT) note("warn", `Pause (line ${p.ln}): ${p.msg}`, "pause", 3500);
+    if (simT >= sim.T) setPlaying(false);
+    renderSim();
+  }
+  stepTween(now);
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+// =====================================================================
+// Start-up
+// =====================================================================
+onSettings();
+setMode("prepare");
+requestAnimationFrame(frame);
+
+// If the server already has a program loaded, make it available in Preview.
+try {
+  const st = await (await fetch("/api/state")).json();
+  if (st.program) {
+    await loadProgramText(st.program, false);
+    if (location.hash === "#preview") setMode("preview");
+  }
+} catch { /* no program */ }
+
+function fmtClock(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  return `${Math.floor(sec / 3600)}:${String(Math.floor(sec % 3600 / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+}
+function fmtDur(sec) {
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`;
+}
+function pct(f) { return `${(f * 100).toFixed(1)}%`; }
+</script>
+</body>
+</html>

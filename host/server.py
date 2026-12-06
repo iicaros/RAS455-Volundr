@@ -6,7 +6,7 @@ Bridges the browser panel (static/index.html) to the Uno firmware over USB seria
     python server.py                 # auto-detects the Uno
     python server.py --port COM6     # or name the port
 
-Then open http://127.0.0.1:5000
+Then open http://127.0.0.1:5051
 """
 
 import argparse
@@ -30,19 +30,26 @@ STATIC_DIR = Path(__file__).parent / "static"
 STATE_FILE = Path(__file__).parent / "machine_state.json"
 AXES = ("X", "Z", "A")
 HOMING_AXES = ("X", "Z")
-DEFAULT_MARGIN = 20     # steps kept clear of each end of X and Z travel
+# Must match MICROSTEPS in src/main.cpp (the driver jumpers; DRV8825 MS1 + MS2 = 1/8).
+# Every step count and speed here and on the serial link is in microsteps. The board
+# reports its setting, and motion is refused if the two disagree.
+MICROSTEPS = 8
+DEFAULT_MARGIN = 20 * MICROSTEPS     # kept clear of both ends of X and the top of Z
 STOCK_SIZE_IN = 6.0     # stock is always a 6 x 6 x 6 in cube
 STOCK_PLACEMENT_TOL_IN = 0.5   # stock may sit up to this far off-centre, each way
 # Calibration, measured 2026-12-04: X 100 steps = 0.91 in, Z 100 steps = 0.806 in,
 # rZ (A) is direct drive at 200 steps per revolution (full stepping).
-STEPS_PER_IN = {"X": 100 / 0.91, "Z": 100 / 0.806}
-STEPS_PER_REV_A = 200
-TRAVEL_SPEED = 40       # steps/s for moves with the wire off the foam during a cut
-SETUP_SPEED = 200       # steps/s for the start-up moves (lift, load position); firmware caps per axis
-CUT_SPEED = 2           # steps/s max while the hot wire is cutting (for the slicer)
+# (Those are full steps; the constants below are in microsteps.)
+STEPS_PER_IN = {"X": 100 / 0.91 * MICROSTEPS, "Z": 100 / 0.806 * MICROSTEPS}
+STEPS_PER_REV_A = 200 * MICROSTEPS
+TRAVEL_SPEED = 40 * MICROSTEPS   # /s, moves with the wire off the foam during a cut
+SETUP_SPEED = 200 * MICROSTEPS   # /s, start-up moves (lift, load position); firmware caps per axis
+CUT_SPEED = 2 * MICROSTEPS       # /s max while the hot wire is cutting (for the slicer)
 PLATE_CENTRE_X_IN = 8.026             # X reading with the wire over the turntable centre
-# The wire's lowest reachable spot (Z soft min, read as 0.161 in) is 2 in above the
-# turntable, so the turntable top is at Z = 0.161 - 2 and the stock top 6 in above it.
+# Measured with the wire at Z = 0.161 in (the old soft minimum): 2 in above the
+# turntable. So the turntable top is at Z = 0.161 - 2 = -1.839 in, Z zero (where homing
+# leaves the wire, backed off the switch) is 1.839 in above it, and the stock top is
+# 6 in above the turntable.
 PLATE_TOP_Z_IN = 0.161 - 2.0
 JOBS_DIR = Path(__file__).parent / "jobs"
 QUEUE_AHEAD = 5         # Q lines kept waiting on the board (its queue holds 7)
@@ -90,6 +97,7 @@ class Machine:
         self.progress = None
         self.job_thread = None
         self.autostart = False
+        self.board_us = None        # microstepping the firmware reports (None = not heard yet)
 
     # ---- connection ----
     def connect(self, port):
@@ -101,6 +109,7 @@ class Machine:
             self._log("!", f"could not open {port}: {e}")
             return False
         self.ser, self.port, self.error = ser, port, None
+        self.board_us = None
         self.save_after = float("inf")      # nothing is saved until the board's ">ready" + restore
         self.first_status = None
         self._log("~", f"connected to {port} (board resets, ~2 s)")
@@ -123,9 +132,20 @@ class Machine:
     def connected(self):
         return self.ser is not None and self.ser.is_open
 
+    def _set_board_us(self, us):
+        if us == self.board_us:
+            return
+        self.board_us = us
+        if us != MICROSTEPS:
+            self._log("!", f"the firmware runs 1/{us} microstepping but the server expects 1/{MICROSTEPS}: "
+                           "motion is blocked. Upload the current firmware, or set MICROSTEPS in "
+                           "server.py and src/main.cpp to match the driver jumpers.")
+
     def send(self, line):
         if not self.connected:
             return False, "not connected"
+        if self.board_us is not None and self.board_us != MICROSTEPS and line not in ("S", "?", "E 0"):
+            return False, f"firmware is 1/{self.board_us} microstepping, server expects 1/{MICROSTEPS}"
         try:
             with self.write_lock:
                 self.ser.write((line + "\n").encode("ascii"))
@@ -148,8 +168,10 @@ class Machine:
             line = raw.decode("ascii", errors="replace").strip()
             if not line:
                 continue
-            if line.endswith(">ready"):     # first line after reset can carry junk in front
+            rm = re.search(r">ready(?: us=(\d+))?$", line)
+            if rm:                          # first line after reset can carry junk in front
                 line = ">ready"
+                self._set_board_us(int(rm.group(1) or 1))   # older firmware: full steps
             if line.startswith("{"):
                 try:
                     st = json.loads(line)
@@ -158,6 +180,8 @@ class Machine:
                 with self.state_lock:
                     self.status = st
                     self.status_time = time.time()
+                if "x" in st:
+                    self._set_board_us(int(st.get("us", 1)))
                 if self.save_after == float("inf"):
                     # Board is reporting but we never saw ">ready" (lost line, or the
                     # port opened without resetting it): restore once it settles.
@@ -261,9 +285,14 @@ class Machine:
 
     # ---- soft limits ----
     def limits(self, ax):
-        """(min, max) soft limits in steps, or None if travel isn't measured."""
+        """(min, max) soft limits in steps, or None if travel isn't measured.
+
+        Z's zero is where homing leaves it, already backed off the switch, so Z may go
+        all the way down to 0; the margin only applies to its top end. X keeps the
+        margin at both ends."""
         travel, m = self.saved["travel"].get(ax, 0), self.saved["margin"]
-        return (m, travel - m) if travel > 2 * m else None
+        lo = 0 if ax == "Z" else m
+        return (lo, travel - m) if travel > lo + m else None
 
     def limit_cmd(self, ax):
         lim = self.limits(ax)
@@ -565,13 +594,23 @@ def load_state():
              "pos": {a: 0 for a in AXES},
              "homed": {a: False for a in AXES},
              "margin": DEFAULT_MARGIN,
-             "clean": True}
+             "clean": True,
+             "microsteps": MICROSTEPS}
     try:
         saved = json.loads(STATE_FILE.read_text())
         for k in ("travel", "pos", "homed"):
             state[k].update({a: v for a, v in saved.get(k, {}).items() if a in state[k]})
         state["clean"] = bool(saved.get("clean", True))
         state["margin"] = int(saved.get("margin", DEFAULT_MARGIN))
+        # Saved in a different microstep setting (files from before microstepping have
+        # none, i.e. full steps): rescale so travel and positions keep their meaning.
+        was = int(saved.get("microsteps", 1))
+        if was != MICROSTEPS:
+            f = MICROSTEPS / was
+            for k in ("travel", "pos"):
+                state[k] = {a: round(v * f) for a, v in state[k].items()}
+            state["margin"] = round(state["margin"] * f)
+            print(f"{STATE_FILE.name}: converted from 1/{was} to 1/{MICROSTEPS} microstepping")
     except FileNotFoundError:
         pass
     except (ValueError, OSError) as e:
@@ -600,6 +639,41 @@ app = Flask(__name__, static_folder=None)
 @app.get("/")
 def index():
     return send_from_directory(STATIC_DIR, "index.html")
+
+
+@app.get("/slicer")
+def slicer_page():
+    return send_from_directory(STATIC_DIR, "slicer.html")
+
+
+@app.get("/static/<path:path>")
+def static_files(path):
+    return send_from_directory(STATIC_DIR, path)
+
+
+@app.get("/api/machine")
+def api_machine():
+    """Machine geometry in inches, for the 3D preview and simulator."""
+    lim = {a: machine.limits(a) for a in HOMING_AXES}
+    spi = STEPS_PER_IN
+    out = {
+        "plate_centre_x_in": PLATE_CENTRE_X_IN,
+        "plate_top_z_in": PLATE_TOP_Z_IN,
+        "stock_in": STOCK_SIZE_IN,
+        "placement_tol_in": STOCK_PLACEMENT_TOL_IN,
+        "spi": spi,
+        "steps_per_rev": STEPS_PER_REV_A,
+        "cut_speed": CUT_SPEED,
+        "travel_speed": TRAVEL_SPEED,
+        "travel_in": {a: machine.saved["travel"].get(a, 0) / spi[a] for a in HOMING_AXES},
+        "limits_in": {a: [v / spi[a] for v in lim[a]] if lim[a] else None for a in HOMING_AXES},
+        "measured": all(lim.values()),
+    }
+    if out["measured"]:
+        m = machine.machine_params()
+        out["z_low_in"] = m["z_low_steps"] / spi["Z"]
+        out["cut_height_in"] = m["cut_height_in"]
+    return jsonify(out)
 
 
 @app.get("/api/state")
@@ -669,8 +743,8 @@ def api_travel():
 @app.post("/api/margin")
 def api_margin():
     steps = (request.get_json(silent=True) or {}).get("steps")
-    if not isinstance(steps, int) or not 0 <= steps <= 500:
-        return jsonify(ok=False, error="margin must be 0-500 steps"), 400
+    if not isinstance(steps, int) or not 0 <= steps <= 500 * MICROSTEPS:
+        return jsonify(ok=False, error=f"margin must be 0-{500 * MICROSTEPS} steps"), 400
     machine.set_margin(steps)
     return jsonify(ok=True)
 
@@ -695,7 +769,8 @@ def api_slice():
             units=request.form.get("units", "mm"),
             scale=_form_float("scale", 1), fit=request.form.get("fit") == "1",
             passes=int(_form_float("passes", 40)), kerf_in=_form_float("kerf", 0.03),
-            offcut_pause_in=0.3 if request.form.get("offcut_pause", "1") == "1" else 0)
+            offcut_pause_in=0.3 if request.form.get("offcut_pause", "1") == "1" else 0,
+            part_off=request.form.get("part_off", "1") == "1")
     except (ValueError, KeyError) as e:
         return jsonify(ok=False, error=str(e)), 400
     summary = {k: v for k, v in plan.items() if k != "pass_list"}
@@ -752,7 +827,7 @@ def main():
     ap.add_argument("--port", help="serial port, e.g. COM6 (default: auto-detect)")
     ap.add_argument("--host", default="127.0.0.1",
                     help="address to serve on; 0.0.0.0 exposes motor control to your network with no login")
-    ap.add_argument("--http-port", type=int, default=5000)
+    ap.add_argument("--http-port", type=int, default=5051)
     ap.add_argument("--autostart", action="store_true",
                     help="run the start-up job (home, load position, wait for stock) once the board is ready")
     args = ap.parse_args()

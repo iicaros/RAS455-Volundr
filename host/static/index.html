@@ -147,6 +147,7 @@
 
 <header>
   <h1>RAS455 Foam CNC</h1>
+  <a href="/slicer" title="3D part view and cut simulator"><button type="button">Slicer &amp; simulator</button></a>
   <span id="connPill" class="pill"><span class="dot"></span><span id="connText">connecting…</span></span>
   <select id="portSel" title="Serial port"></select>
   <button id="connectBtn">Connect</button>
@@ -190,7 +191,7 @@
         <input id="gcodeFile" type="file" accept=".gcode,.nc,.txt" hidden>
         <a id="dlLink" href="/api/program.gcode" hidden><button type="button">Download G-code</button></a>
       </div>
-      <p class="hint">The part is placed in the top 4 in of the 6 in cube (the wire can't reach the bottom 2 in) and centred on the plate. Its spin axis must be the model's Z axis. The stock may sit up to 0.5 in off-centre, so parts up to 5 in across are safe.</p>
+      <p class="hint">The part is placed in the top ~4.2 in of the 6 in cube (the wire can't reach the bottom 1.84 in) and centred on the plate. Its spin axis must be the model's Z axis. The stock may sit up to 0.5 in off-centre, so parts up to 5 in across are safe.</p>
     </div>
     <div class="preview">
       <svg id="pv" viewBox="-4.2 -0.6 8.4 7.4"></svg>
@@ -214,10 +215,10 @@
       </table>
       <div class="margin-row">
         <span>Limit margin</span>
-        <input id="margin" type="number" min="0" max="500" step="1">
-        <span class="hint" style="margin:0">steps kept clear of both ends of X and Z</span>
+        <input id="margin" type="number" min="0" max="4000" step="1">
+        <span class="hint" style="margin:0">steps kept clear of both ends of X and the top of Z (Z's zero is already backed off its switch)</span>
       </div>
-      <p class="hint">Steps / unit converts to mm or degrees. Count full steps × microstepping. For example, a 200-step motor at 1/16 microstepping on an 8 mm lead screw is 400 steps/mm. The firmware hard-caps speed at 200 steps/s for X and Z and 60 for A; anything above that runs at the cap. Settings are saved in this browser.</p>
+      <p class="hint">Steps / unit converts to mm or degrees. Count full steps × microstepping. For example, a 200-step motor at 1/16 microstepping on an 8 mm lead screw is 400 steps/mm. The drivers run at 1/8 microstepping, so every step count here is in microsteps. The firmware hard-caps speed at 1600 steps/s for X and Z and 480 for A (200 and 60 full steps/s); anything above that runs at the cap. Settings are saved in this browser.</p>
     </div>
 
     <div class="card">
@@ -286,17 +287,19 @@ const AXES = [
 ];
 const MODES = ["idle", "moving", "jogging", "homing"];
 const FW_MIN_SPEED = 1;
-const FW_CAP = { X: 200, Z: 200, A: 60 };   // must match MAX_SPEED_* in src/main.cpp
+const MICROSTEPS = 8;                       // must match MICROSTEPS in src/main.cpp and host/server.py
+const FW_CAP = { X: 200 * MICROSTEPS, Z: 200 * MICROSTEPS, A: 60 * MICROSTEPS };   // MAX_SPEED_* in src/main.cpp
 
-// Calibrated 2026-12-04: X 100 steps = 0.91 in, Z 100 steps = 0.806 in,
-// A direct drive 200 steps/rev. Speeds default to the firmware caps.
+// Calibrated 2026-12-04 in full steps: X 100 steps = 0.91 in, Z 100 steps = 0.806 in,
+// A direct drive 200 steps/rev; times MICROSTEPS. Speeds default to the firmware caps.
+// Accelerations are 400 full steps/s^2: gentle enough that step moves don't jolt.
 const DEFAULTS = {
-  X: { unit: "in",  spu: 100 / 0.91,  speed: 1.82, accel: 7.28 },
-  Z: { unit: "in",  spu: 100 / 0.806, speed: 1.61, accel: 6.45 },
-  A: { unit: "deg", spu: 200 / 360,   speed: 108,  accel: 1440 },
+  X: { unit: "in",  spu: 100 / 0.91 * MICROSTEPS,  speed: 1.82, accel: 3.64 },
+  Z: { unit: "in",  spu: 100 / 0.806 * MICROSTEPS, speed: 1.61, accel: 3.22 },
+  A: { unit: "deg", spu: 200 / 360 * MICROSTEPS,   speed: 108,  accel: 720 },
 };
 const STEP_SIZES = { in: [0.01, 0.1, 1, 5], deg: [1.8, 15, 90, 360] };
-const CFG_KEY = "cnc.cfg.v2";   // bumped when the calibration landed, so it replaces old settings
+const CFG_KEY = "cnc.cfg.v3";   // bumped for 1/8 microstepping, so it replaces old settings
 let cfg = loadCfg();
 let speedPct = +(localStorage.getItem("cnc.speedPct") || 50);
 const stepSel = {};             // per axis: selected step size

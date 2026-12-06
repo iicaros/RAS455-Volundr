@@ -1,0 +1,1 @@
+three.js r187 (npm three@0.187.0): build/three.module.js, build/three.core.js, examples/jsm/controls/OrbitControls.js and examples/jsm/loaders/STLLoader.js (under addons/). MIT licence in LICENSE.

@@ -36,16 +36,22 @@ def to_gcode(plan, machine, name="part"):
         f"; RAS455 foam cutter: {name}",
         f"; part {plan['height_in']:.3f} in tall x {plan['diameter_in']:.3f} in diameter "
         f"(scale {plan['scale']:.4f}, model units {plan['units']})",
-        f"; {plan['passes']} passes of {plan['degrees_per_pass']:g} deg, kerf {plan['kerf_in']:g} in",
+        f"; {plan['passes']} passes of {plan['degrees_per_pass']:g} deg, kerf {plan['kerf_in']:g} in"
+        + (", then a part-off cut" if plan.get("part_off") else ""),
         f"; estimated time {int(est // 3600)} h {int(est % 3600 // 60)} min, "
         f"{plan['pauses']} offcut pauses",
         f"; cut speed {m['cut_speed']} steps/s, travel {m['travel_speed']} steps/s",
         "G20 G90",
     ]
     entry = plan["entry_steps"]
-    n = len(plan["pass_list"])
-    for i, p in enumerate(plan["pass_list"], 1):
-        out.append(f"; pass {i}/{n}")
+    n = sum(1 for p in plan["pass_list"] if not p.get("label"))
+    i = 0
+    for p in plan["pass_list"]:
+        if p.get("label"):
+            out.append(f"; {p['label']}: frees the part from the stock below it")
+        else:
+            i += 1
+            out.append(f"; pass {i}/{n}")
         out.append(f"G0 {xz(*entry)}")
         out.append(f"G0 A{p['a_offset'] * deg_per_step:.2f}")
         px, pz = entry
