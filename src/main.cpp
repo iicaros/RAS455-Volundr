@@ -6,7 +6,9 @@
 //                          ramps down by itself (so a dropped browser can't run away).
 //   M <ax> <steps> <speed> relative move
 //   G <ax> <pos> <speed>   absolute move (steps)
-//   H <ax>                 home X or Z onto its negative limit switch, then pos = 0.
+//   H <ax> [speed]         home X or Z onto its negative limit switch, then pos = 0.
+//                          speed is for seeking the switch (default HOME_SPEED, capped
+//                          per axis); backing off always runs at HOME_OFF_SPEED.
 //                          Z needs X homed first; un-homing X also un-homes Z.
 //   P <ax> <pos>           set current position (e.g. P X 0 to zero); clears "homed"
 //   R <ax> <pos>           restore a known-good position (from the host's saved
@@ -21,7 +23,7 @@
 //                          Needs X and Z homed. Up to QSIZE-1 waiting.
 //   S                      hard stop everything now (also empties the queue)
 //   ?                      send status now
-// <ax> is X, Z or A. Speeds are steps/s.
+// <ax> is X, Z or A. Steps and speeds (steps/s) are in microsteps (see MICROSTEPS).
 //
 // Output: JSON status line every STATUS_MS, ">..." info lines, "!..." error lines.
 // Homing ends with ">X homed from <n>": n is where the axis started, in the new
@@ -39,22 +41,27 @@ const bool INVERT_X = false;
 const bool INVERT_Z = true;
 const bool INVERT_A = false;
 
+// Driver microstepping, set by the jumpers (none fitted = full steps). Must match
+// MICROSTEPS in host/server.py and host/static/index.html. Every step count and
+// speed in this file and on the serial link is in microsteps; the constants below
+// are written in full steps and scaled by it.
+const long  MICROSTEPS      = 1;
+
 // Hard speed caps, steps/s. Any faster request is clamped to these. Measured on
 // the machine (2026-12-04, full stepping): X/Z stall above ~200, loaded rZ above ~60.
-// Multiply by the microstep factor if you change the driver jumpers.
-const float MAX_SPEED_X     = 200;
-const float MAX_SPEED_Z     = 200;
-const float MAX_SPEED_A     = 60;
-const float MIN_SPEED       = 0.01;   // steps/s, slowest allowed (hot-wire cuts run at 2;
-                                      // the minor axis of a queued line can be far slower)
-const float START_SPEED     = 40;     // steps/s, ramps start/end here; slower moves run
-                                      // at constant speed with no ramp
-const float DEFAULT_ACCEL   = 800;    // steps/s^2
-const float HOME_SPEED      = 200;    // steps/s, seeking the switch (max; capped per axis)
-const float HOME_OFF_SPEED  = 20;     // steps/s, backing off the switch
-const long  HOME_BACKOFF    = 40;     // steps past the release point
-const long  HOME_MAX_STEPS  = 200000; // give up seeking the switch after this many steps
-const long  HOME_CLEAR_MAX  = 2000;   // give up if the switch won't release within this
+const float MAX_SPEED_X     = 200 * MICROSTEPS;
+const float MAX_SPEED_Z     = 200 * MICROSTEPS;
+const float MAX_SPEED_A     = 60 * MICROSTEPS;
+const float MIN_SPEED       = 0.01;   // steps/s, slowest allowed (the minor axis of a
+                                      // queued line can be very slow)
+const float START_SPEED     = 40 * MICROSTEPS;   // ramps start/end here; slower moves
+                                                 // run at constant speed with no ramp
+const float DEFAULT_ACCEL   = 800 * MICROSTEPS;  // steps/s^2
+const float HOME_SPEED      = 200 * MICROSTEPS;  // seeking the switch (max; capped per axis)
+const float HOME_OFF_SPEED  = 20 * MICROSTEPS;   // backing off the switch
+const long  HOME_BACKOFF    = 40 * MICROSTEPS;   // steps past the release point
+const long  HOME_MAX_STEPS  = 200000L * MICROSTEPS; // give up seeking the switch after this
+const long  HOME_CLEAR_MAX  = 2000 * MICROSTEPS;    // give up if the switch won't release
 const unsigned long JOG_TIMEOUT_MS = 400;
 const unsigned long STATUS_MS      = 100;
 const unsigned long RAMP_US        = 4000;
@@ -292,12 +299,12 @@ void sendStatus() {
   snprintf(line, sizeof(line),
            "{\"x\":%ld,\"z\":%ld,\"a\":%ld,\"mx\":%u,\"mz\":%u,\"ma\":%u,"
            "\"lx\":%d,\"lz\":%d,\"hx\":%d,\"hz\":%d,\"ha\":%d,\"en\":%d,"
-           "\"q\":%u,\"qd\":%lu}",
+           "\"q\":%u,\"qd\":%lu,\"us\":%ld}",
            axes[0].pos, axes[1].pos, axes[2].pos,
            axes[0].mode, axes[1].mode, axes[2].mode,
            limitPressed(axes[0]), limitPressed(axes[1]),
            axes[0].homed, axes[1].homed, axes[2].homed, enabled,
-           qCount(), qDone);
+           qCount(), qDone, MICROSTEPS);
   out(line);
 }
 
@@ -383,7 +390,7 @@ void handleCommand(char* line) {
       a->homePhase = 1;
       a->homeCount = 0;
       a->homeStart = a->pos;
-      startMotion(*a, HOME, -1, HOME_SPEED);
+      startMotion(*a, HOME, -1, t2 ? atof(t2) : HOME_SPEED);
       msg('>', a, "homing");
       break;
     }
@@ -453,7 +460,9 @@ void setup() {
     if (a.limitPin >= 0) pinMode(a.limitPin, INPUT_PULLUP);
     halt(a);
   }
-  msg('>', nullptr, "ready");
+  char ready[16];
+  snprintf(ready, sizeof(ready), "ready us=%ld", MICROSTEPS);
+  msg('>', nullptr, ready);   // host checks us= against its own MICROSTEPS
 }
 
 void loop() {

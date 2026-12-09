@@ -11,3 +11,6 @@ __pycache__/
 
 # Runtime state
 host/machine_state.json
+
+# Handoff
+HANDOFF.md

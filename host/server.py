@@ -30,27 +30,36 @@ STATIC_DIR = Path(__file__).parent / "static"
 STATE_FILE = Path(__file__).parent / "machine_state.json"
 AXES = ("X", "Z", "A")
 HOMING_AXES = ("X", "Z")
-# Must match MICROSTEPS in src/main.cpp (the driver jumpers; DRV8825 MS1 + MS2 = 1/8).
+# Must match MICROSTEPS in src/main.cpp (the driver jumpers; none fitted = 1, full steps).
 # Every step count and speed here and on the serial link is in microsteps. The board
 # reports its setting, and motion is refused if the two disagree.
-MICROSTEPS = 8
+MICROSTEPS = 1
 DEFAULT_MARGIN = 20 * MICROSTEPS     # kept clear of both ends of X and the top of Z
-STOCK_SIZE_IN = 6.0     # stock is always a 6 x 6 x 6 in cube
+# Default stock: a 6 x 6 x 6 in cube. The size can be changed from the web pages and is
+# saved in machine_state.json. w runs along machine X and d along the wire (machine Y)
+# with the plate at its load angle; h is the height above the turntable.
+DEFAULT_STOCK_IN = {"w": 6.0, "d": 6.0, "h": 6.0}
+STOCK_MIN_IN, STOCK_MAX_IN = 0.5, 24.0
 STOCK_PLACEMENT_TOL_IN = 0.5   # stock may sit up to this far off-centre, each way
-# Calibration, measured 2026-12-04: X 100 steps = 0.91 in, Z 100 steps = 0.806 in,
+# Calibration: X re-measured 2026-12-08 after swapping the X motor, 200 steps = 1.55 in
+# (was 100 steps = 0.91 in); Z measured 2026-12-04, 100 steps = 0.806 in;
 # rZ (A) is direct drive at 200 steps per revolution (full stepping).
 # (Those are full steps; the constants below are in microsteps.)
-STEPS_PER_IN = {"X": 100 / 0.91 * MICROSTEPS, "Z": 100 / 0.806 * MICROSTEPS}
+STEPS_PER_IN = {"X": 200 / 1.55 * MICROSTEPS, "Z": 100 / 0.806 * MICROSTEPS}
 STEPS_PER_REV_A = 200 * MICROSTEPS
 TRAVEL_SPEED = 40 * MICROSTEPS   # /s, moves with the wire off the foam during a cut
-SETUP_SPEED = 200 * MICROSTEPS   # /s, start-up moves (lift, load position); firmware caps per axis
-CUT_SPEED = 2 * MICROSTEPS       # /s max while the hot wire is cutting (for the slicer)
-PLATE_CENTRE_X_IN = 8.026             # X reading with the wire over the turntable centre
-# Measured with the wire at Z = 0.161 in (the old soft minimum): 2 in above the
-# turntable. So the turntable top is at Z = 0.161 - 2 = -1.839 in, Z zero (where homing
-# leaves the wire, backed off the switch) is 1.839 in above it, and the stock top is
-# 6 in above the turntable.
-PLATE_TOP_Z_IN = 0.161 - 2.0
+# Start-up job speeds (lift, homing's switch seek, load position). The Device page's
+# Start button sends its per-axis speeds, the same ones Measure travel uses; this is
+# the fallback (e.g. --autostart). The firmware allows 200/s, but X and Z stall there
+# at full stepping (2026-12-08). Backing off a switch is always the firmware's 20/s.
+SETUP_SPEED = 100 * MICROSTEPS   # /s
+CUT_SPEED = 4 * MICROSTEPS       # /s max while the hot wire is cutting (for the slicer)
+PLATE_CENTRE_X_IN = 6.936             # X reading with the wire over the turntable centre (re-measured 2026-12-08)
+# The lowest wire (Z zero, where homing leaves it backed off the switch) is 2 in above
+# the turntable (re-measured 2026-12-08). So the turntable top is at Z = -2 in and the
+# stock top is
+# the stock height above the turntable.
+PLATE_TOP_Z_IN = -2.0
 JOBS_DIR = Path(__file__).parent / "jobs"
 QUEUE_AHEAD = 5         # Q lines kept waiting on the board (its queue holds 7)
 
@@ -59,7 +68,7 @@ COMMAND_RE = re.compile(
     r"^(\?|S|E [01]"
     r"|J [XZA] (-1|0|1)( \d{1,5})?"
     r"|[MG] [XZA] -?\d{1,9} \d{1,5}"
-    r"|H [XZ]"
+    r"|H [XZ]( \d{1,5})?"
     r"|[PR] [XZA] -?\d{1,9}"
     r"|L [XZ] \d{1,9}( \d{1,9})?"
     r"|C [XZA] \d{1,5}"
@@ -274,9 +283,9 @@ class Machine:
         elif kind == "!":
             self.pending_measure.discard(ax)
 
-    def measure(self, ax):
+    def measure(self, ax, speed=None):
         self.pending_measure.add(ax)
-        return self.send(f"H {ax}")
+        return self.send(f"H {ax} {speed}" if speed else f"H {ax}")
 
     def set_travel(self, ax, steps):
         self.saved["travel"][ax] = steps
@@ -313,7 +322,7 @@ class Machine:
             self.job = {"stage": stage, "text": text, "error": error}
         self._log("!" if error else "~", f"job: {text}")
 
-    def start_job(self):
+    def start_job(self, speeds=None):
         if self.job_running():
             return False, "job already running"
         if not self.connected or "x" not in self.status:
@@ -321,6 +330,7 @@ class Machine:
         missing = [a for a in HOMING_AXES if not self.limits(a)]
         if missing:
             return False, f"measure travel on {' and '.join(missing)} first"
+        self.job_speed = {a: int((speeds or {}).get(a) or SETUP_SPEED) for a in HOMING_AXES}
         self.job_abort = None
         self.job_confirm.clear()
         self.job_cut.clear()
@@ -346,7 +356,42 @@ class Machine:
             return False, "run Start (home & load) and place the stock first"
         if not self.program:
             return False, "slice an STL or load a G-code file first"
+        sliced_for = (self.program["summary"].get("stock") or {}).get("size_in")
+        if sliced_for and sliced_for != self.stock_list():
+            return False, "the stock size changed after this part was sliced: slice it again"
         self.job_cut.set()
+        return True, None
+
+    # ---- stock size ----
+    def stock(self):
+        return dict(self.saved["stock"])
+
+    def stock_list(self):
+        st = self.saved["stock"]
+        return [st["w"], st["d"], st["h"]]
+
+    def set_stock(self, w, d, h):
+        if self.job["stage"] in ("cutting", "offcut") and self.job_running():
+            return False, "can't change the stock while cutting"
+        try:
+            size = {k: round(float(v), 3) for k, v in (("w", w), ("d", d), ("h", h))}
+        except (TypeError, ValueError):
+            return False, "stock sizes must be numbers"
+        for k, v in size.items():
+            if not (STOCK_MIN_IN <= v <= STOCK_MAX_IN) or not math.isfinite(v):
+                return False, f"stock sizes must be {STOCK_MIN_IN:g} to {STOCK_MAX_IN:g} in"
+        top_in = PLATE_TOP_Z_IN + size["h"]
+        zlim = self.limits("Z")
+        if zlim:
+            if top_in <= zlim[0] / STEPS_PER_IN["Z"]:
+                return False, (f"a {size['h']:g} in tall stock is entirely below the lowest wire "
+                               f"({zlim[0] / STEPS_PER_IN['Z'] - PLATE_TOP_Z_IN:.2f} in above the plate)")
+            if top_in + 0.3 > zlim[1] / STEPS_PER_IN["Z"]:
+                return False, (f"a {size['h']:g} in tall stock is too tall: the wire can only clear "
+                               f"{zlim[1] / STEPS_PER_IN['Z'] - PLATE_TOP_Z_IN - 0.3:.2f} in")
+        self.saved["stock"] = size
+        save_state(self.saved)
+        self._log("~", f"stock set to {size['w']:g} x {size['d']:g} x {size['h']:g} in")
         return True, None
 
     # ---- machine geometry for the slicer ----
@@ -354,13 +399,14 @@ class Machine:
         zmin, zmax = self.limits("Z")
         xmin, xmax = self.limits("X")
         spi_z = STEPS_PER_IN["Z"]
-        stock_top_in = PLATE_TOP_Z_IN + STOCK_SIZE_IN
+        st = self.saved["stock"]
+        stock_top_in = PLATE_TOP_Z_IN + st["h"]
         return {
             "spi_x": STEPS_PER_IN["X"], "spi_z": spi_z, "steps_per_rev": STEPS_PER_REV_A,
             "xc_steps": round(PLATE_CENTRE_X_IN * STEPS_PER_IN["X"]),
             "z_low_steps": zmin,
             "cut_height_in": stock_top_in - zmin / spi_z,
-            "stock_half_in": STOCK_SIZE_IN / 2,
+            "stock_w_in": st["w"], "stock_d_in": st["d"], "stock_h_in": st["h"],
             "placement_tol_in": STOCK_PLACEMENT_TOL_IN,
             "x_max_steps": xmax, "z_max_steps": zmax,
             "cut_speed": CUT_SPEED, "travel_speed": TRAVEL_SPEED,
@@ -435,7 +481,8 @@ class Machine:
         # Safety: if the wire starts inside the space the stock can occupy, leave it
         # straight up at cut speed instead of dragging through foam at travel speed.
         m = self.machine_params()
-        reach = (STOCK_SIZE_IN / 2 + STOCK_PLACEMENT_TOL_IN) * math.sqrt(2) + 0.3
+        st = self.saved["stock"]
+        reach = math.hypot(st["w"] / 2 + STOCK_PLACEMENT_TOL_IN, st["d"] / 2 + STOCK_PLACEMENT_TOL_IN) + 0.3
         in_box = abs(cur[0] - m["xc_steps"]) < reach * spi_x and \
             cur[1] < m["z_low_steps"] + (m["cut_height_in"] + 0.3) * spi_z
         if in_box:
@@ -515,26 +562,34 @@ class Machine:
             # which would drag it through any foam on the plate. Lift it first.
             st = self.status
             zmax = self.limits("Z")[1]
+            vx, vz = self.job_speed["X"], self.job_speed["Z"]
+            self._log("~", f"job speeds: X {vx}, Z {vz} steps/s")
             if st.get("hz") and st.get("z", zmax) < zmax:
                 self._job_set("home_x", "lifting the wire clear before homing X")
-                self._job_wait([f"G Z {zmax} {SETUP_SPEED}"],
+                self._job_wait([f"G Z {zmax} {vz}"],
                                lambda st: not st["mz"] and st["z"] == zmax, "lifting Z", 120)
             elif not st.get("hz"):
                 self._log("!", "Z position unknown: make sure the wire is above any foam "
                                "before X homes (jog Z up if needed)")
             self._job_set("home_x", "homing X")
-            self._job_wait(["H X"], lambda st: st["hx"] and not st["mx"], "homing X", 120)
+            self._job_wait([f"H X {vx}"], lambda st: st["hx"] and not st["mx"], "homing X", 120)
             self._job_set("home_z", "homing Z")
-            self._job_wait(["H Z"], lambda st: st["hz"] and not st["mz"], "homing Z", 120)
+            self._job_wait([f"H Z {vz}"], lambda st: st["hz"] and not st["mz"], "homing Z", 120)
 
+            # To the load position one axis at a time: Z straight up at X home (in front
+            # of the plate), then X across above the stock, so the wire never passes
+            # through stock that is already on the plate.
             tx, tz = self.limits("X")[1], self.limits("Z")[1]
-            self._job_set("to_load", f"moving to load position (X {tx}, Z {tz})")
-            self._job_wait([f"G X {tx} {SETUP_SPEED}", f"G Z {tz} {SETUP_SPEED}"],
-                           lambda st: not st["mx"] and not st["mz"] and st["x"] == tx and st["z"] == tz,
-                           "moving to load position", 120)
+            self._job_set("to_load", f"raising Z to max (Z {tz})")
+            self._job_wait([f"G Z {tz} {vz}"],
+                           lambda st: not st["mz"] and st["z"] == tz, "raising Z", 120)
+            self._job_set("to_load", f"moving X to max (X {tx})")
+            self._job_wait([f"G X {tx} {vx}"],
+                           lambda st: not st["mx"] and st["x"] == tx, "moving X to max", 120)
 
-            s = f"{STOCK_SIZE_IN:g}"
-            self._job_set("await_stock", f"place the {s} x {s} x {s} in stock, then confirm")
+            st = self.saved["stock"]
+            self._job_set("await_stock", f"place the {st['w']:g} x {st['d']:g} x {st['h']:g} in stock "
+                                         "(width along X), then confirm")
             self.job_confirm.wait()
             if self.job_abort:
                 raise JobError(self.job_abort)
@@ -579,8 +634,8 @@ class Machine:
                 "restore_note": self.restore_note,
                 "margin": self.saved["margin"],
                 "limits": {a: self.limits(a) for a in HOMING_AXES},
-                "job": dict(self.job, running=self.job_running(), stock_in=STOCK_SIZE_IN,
-                            progress=self.progress),
+                "job": dict(self.job, running=self.job_running(), progress=self.progress),
+                "stock": self.stock(),
                 "program": self.program and self.program["summary"],
             }
 
@@ -594,6 +649,7 @@ def load_state():
              "pos": {a: 0 for a in AXES},
              "homed": {a: False for a in AXES},
              "margin": DEFAULT_MARGIN,
+             "stock": dict(DEFAULT_STOCK_IN),
              "clean": True,
              "microsteps": MICROSTEPS}
     try:
@@ -602,6 +658,10 @@ def load_state():
             state[k].update({a: v for a, v in saved.get(k, {}).items() if a in state[k]})
         state["clean"] = bool(saved.get("clean", True))
         state["margin"] = int(saved.get("margin", DEFAULT_MARGIN))
+        stock = saved.get("stock") or {}
+        if all(isinstance(stock.get(k), (int, float)) and STOCK_MIN_IN <= stock[k] <= STOCK_MAX_IN
+               for k in DEFAULT_STOCK_IN):
+            state["stock"] = {k: float(stock[k]) for k in DEFAULT_STOCK_IN}
         # Saved in a different microstep setting (files from before microstepping have
         # none, i.e. full steps): rescale so travel and positions keep their meaning.
         was = int(saved.get("microsteps", 1))
@@ -659,7 +719,8 @@ def api_machine():
     out = {
         "plate_centre_x_in": PLATE_CENTRE_X_IN,
         "plate_top_z_in": PLATE_TOP_Z_IN,
-        "stock_in": STOCK_SIZE_IN,
+        "stock": machine.stock(),
+        "stock_limits_in": [STOCK_MIN_IN, STOCK_MAX_IN],
         "placement_tol_in": STOCK_PLACEMENT_TOL_IN,
         "spi": spi,
         "steps_per_rev": STEPS_PER_REV_A,
@@ -722,10 +783,14 @@ def api_cmd():
 
 @app.post("/api/measure")
 def api_measure():
-    ax = str((request.get_json(silent=True) or {}).get("axis", "")).upper()
+    data = request.get_json(silent=True) or {}
+    ax = str(data.get("axis", "")).upper()
     if ax not in HOMING_AXES:
         return jsonify(ok=False, error="axis must be X or Z"), 400
-    ok, err = machine.measure(ax)
+    speed = data.get("speed")             # seek speed, steps/s (panel sends its Go speed)
+    if speed is not None and (not isinstance(speed, int) or not 1 <= speed <= 99999):
+        return jsonify(ok=False, error="speed must be 1-99999 steps/s"), 400
+    ok, err = machine.measure(ax, speed)
     return jsonify(ok=ok, error=err), (200 if ok else 503)
 
 
@@ -805,10 +870,21 @@ def api_program_download():
                     headers={"Content-Disposition": f"attachment; filename={machine.program['name']}"})
 
 
+@app.post("/api/stock")
+def api_stock():
+    body = request.get_json(silent=True) or {}
+    ok, err = machine.set_stock(body.get("w"), body.get("d"), body.get("h"))
+    return jsonify(ok=ok, error=err, stock=machine.stock()), (200 if ok else 400)
+
+
 @app.post("/api/job/<action>")
 def api_job(action):
     if action == "start":
-        ok, err = machine.start_job()
+        speeds = (request.get_json(silent=True) or {}).get("speeds") or {}
+        if not isinstance(speeds, dict) or not all(
+                isinstance(speeds.get(a), int) and 1 <= speeds[a] <= 99999 for a in speeds if a in HOMING_AXES):
+            return jsonify(ok=False, error="speeds must be 1-99999 steps/s"), 400
+        ok, err = machine.start_job(speeds)
     elif action == "cut":
         ok, err = machine.start_cut()
     elif action == "confirm":

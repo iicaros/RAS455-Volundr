@@ -265,7 +265,17 @@
 
       <section class="sec">
         <div class="sec-h">Stock</div>
-        <div class="kv"><span>Foam cube</span><b id="stockSize">6 × 6 × 6 in</b></div>
+        <div class="kv"><span>Foam block</span><b id="stockSize">6 × 6 × 6 in</b></div>
+        <div class="field" title="Along machine X with the plate at its load angle"><label for="stockW">Width (X)</label>
+          <div class="unitin"><input id="stockW" type="number" value="6" min="0.5" max="24" step="0.25"><span>in</span></div></div>
+        <div class="field" title="Along the wire"><label for="stockD">Depth (wire)</label>
+          <div class="unitin"><input id="stockD" type="number" value="6" min="0.5" max="24" step="0.25"><span>in</span></div></div>
+        <div class="field" title="Above the turntable"><label for="stockH">Height</label>
+          <div class="unitin"><input id="stockH" type="number" value="6" min="0.5" max="24" step="0.25"><span>in</span></div></div>
+        <div style="display:flex;gap:6px;margin:0 0 8px">
+          <button class="btn" id="stockApply" disabled style="flex:1;height:26px">Set stock size</button>
+          <button class="btn" id="stockCube" style="height:26px" title="Back to the 6 in cube">6 in cube</button>
+        </div>
         <div class="kv"><span><i class="sw"></i>Lowest wire</span><b id="zLowTxt">—</b></div>
         <div class="kv"><span>Cuttable height</span><b id="cutHTxt">—</b></div>
         <div class="kv"><span>Safe part diameter</span><b id="safeDTxt">—</b></div>
@@ -429,9 +439,9 @@ const $ = (s, el = document) => el.querySelector(s);
 // x = machine X (away from the operator), z = -machine Y (wire runs along z).
 // =====================================================================
 const M = {
-  plate_centre_x_in: 8.026, plate_top_z_in: 0.161 - 2, stock_in: 6, placement_tol_in: 0.5,
-  spi: { X: 800 / 0.91, Z: 800 / 0.806 }, steps_per_rev: 1600, cut_speed: 16, travel_speed: 320,   // 1/8 microstepping
-  travel_in: { X: 1916 * 0.91 / 100, Z: 1903 * 0.806 / 100 }, limits_in: { X: null, Z: null }, measured: false,
+  plate_centre_x_in: 6.936, plate_top_z_in: -2, stock: { w: 6, d: 6, h: 6 }, placement_tol_in: 0.5,
+  spi: { X: 200 / 1.55, Z: 100 / 0.806 }, steps_per_rev: 200, cut_speed: 4, travel_speed: 40,   // full steps
+  travel_in: { X: 1927 * 1.55 / 200, Z: 1903 * 0.806 / 100 }, limits_in: { X: null, Z: null }, measured: false,
 };
 try {
   const r = await fetch("/api/machine");
@@ -439,10 +449,17 @@ try {
 } catch { /* offline: keep defaults */ }
 
 const G = {};
-G.zLow = (M.z_low_in ?? 0) - M.plate_top_z_in;          // lowest wire (Z zero after homing), above plate
-G.cutH = M.cut_height_in ?? (M.stock_in - G.zLow);
-G.half = M.stock_in / 2;
-G.safeR = G.half - M.placement_tol_in;
+// Stock-dependent geometry; recomputed when the stock size changes.
+function computeG() {
+  const S = M.stock;
+  G.zLow = (M.z_low_in ?? 0) - M.plate_top_z_in;          // lowest wire (Z zero after homing), above plate
+  G.cutH = M.cut_height_in ?? (S.h - G.zLow);
+  G.hx = S.w / 2;                                         // half-sizes in the plate frame (machine X / Y)
+  G.hy = S.d / 2;
+  G.half = Math.min(G.hx, G.hy);                          // largest circle inside the stock
+  G.safeR = G.half - M.placement_tol_in;
+}
+computeG();
 G.xMaxIn = M.travel_in.X || 17.4;
 G.zMaxIn = M.travel_in.Z || 15.3;
 G.load = { x: M.limits_in?.X ? M.limits_in.X[1] : G.xMaxIn, z: M.limits_in?.Z ? M.limits_in.Z[1] : G.zMaxIn };
@@ -599,10 +616,12 @@ function setWire(xIn, zIn, hot) {
 }
 
 // Lowest-wire line (the wire can't reach below it).
+function zLowGeom() {
+  const hx = G.hx + 0.35, hz = G.hy + 0.35, y = G.zLow;
+  return new THREE.BufferGeometry().setFromPoints([[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz], [-hx, -hz]].map(([x, z]) => new THREE.Vector3(x, y, z)));
+}
 const zLowLine = (() => {
-  const h = G.half + 0.35, y = G.zLow;
-  const g = new THREE.BufferGeometry().setFromPoints([[-h, -h], [h, -h], [h, h], [-h, h], [-h, -h]].map(([x, z]) => new THREE.Vector3(x, y, z)));
-  const l = new THREE.Line(g, new THREE.LineDashedMaterial({ color: 0xf0a020, dashSize: 0.3, gapSize: 0.2 }));
+  const l = new THREE.Line(zLowGeom(), new THREE.LineDashedMaterial({ color: 0xf0a020, dashSize: 0.3, gapSize: 0.2 }));
   l.computeLineDistances();
   scene.add(l);
   return l;
@@ -613,22 +632,30 @@ const foamColor = new THREE.Color($("#foamColor").value);
 const stockGroup = new THREE.Group();
 const stockMat = new THREE.MeshStandardMaterial({ color: foamColor, transparent: true, opacity: 0.13, depthWrite: false, roughness: 1 });
 const stockBaseMat = new THREE.MeshStandardMaterial({ color: foamColor, roughness: 0.95 });
-{
-  // The wire can't reach the bottom of the cube, so that part is drawn solid: the
+plate.add(stockGroup);
+function buildStock() {
+  for (const c of [...stockGroup.children]) {
+    stockGroup.remove(c);
+    c.geometry.dispose();
+    if (c.material !== stockMat && c.material !== stockBaseMat) c.material.dispose();
+  }
+  // The wire can't reach the bottom of the block, so that part is drawn solid: the
   // part visibly sits on it. The cuttable part above is see-through.
-  const s = M.stock_in, zl = Math.min(Math.max(G.zLow, 0), s);
-  const upper = new THREE.Mesh(new THREE.BoxGeometry(s, s - zl, s), stockMat);
-  upper.position.y = zl + (s - zl) / 2;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(s, zl, s), stockBaseMat);
+  // Box x = machine X (width), z = machine Y (depth, along the wire).
+  const { w, d, h } = M.stock, zl = Math.min(Math.max(G.zLow, 0), h);
+  const upper = new THREE.Mesh(new THREE.BoxGeometry(w, Math.max(h - zl, 1e-3), d), stockMat);
+  upper.position.y = zl + (h - zl) / 2;
+  upper.visible = h > zl;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(w, Math.max(zl, 1e-3), d), stockBaseMat);
   base.position.y = zl / 2;
   base.castShadow = base.receiveShadow = true;
   base.visible = zl > 0;
-  const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(s, s, s)),
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)),
     new THREE.LineBasicMaterial({ color: 0xd9a0ae, transparent: true, opacity: 0.55 }));
-  e.position.y = s / 2;
+  e.position.y = h / 2;
   stockGroup.add(upper, base, e);
-  plate.add(stockGroup);
 }
+buildStock();
 
 // Part (Prepare) and target ghost (Preview)
 // Double-sided: STLs often have some triangles wound the wrong way (Pawn.stl does), and this
@@ -747,10 +774,51 @@ for (const b of document.querySelectorAll("#subtabs button")) {
     for (const p of document.querySelectorAll(".subpane")) p.hidden = p.dataset.sub !== b.dataset.sub;
   };
 }
-$("#stockSize").textContent = `${M.stock_in} × ${M.stock_in} × ${M.stock_in} in`;
-$("#zLowTxt").textContent = `${G.zLow.toFixed(2)} in above plate`;
-$("#cutHTxt").textContent = `${G.cutH.toFixed(2)} in`;
-$("#safeDTxt").textContent = `${(2 * G.safeR).toFixed(2)} in`;
+function showStock() {
+  const S = M.stock;
+  $("#stockSize").textContent = `${S.w} × ${S.d} × ${S.h} in`;
+  $("#stockW").value = S.w; $("#stockD").value = S.d; $("#stockH").value = S.h;
+  $("#stockApply").disabled = true;
+  $("#zLowTxt").textContent = `${G.zLow.toFixed(2)} in above plate`;
+  $("#cutHTxt").textContent = `${G.cutH.toFixed(2)} in`;
+  $("#safeDTxt").textContent = G.safeR > 0 ? `${(2 * G.safeR).toFixed(2)} in` : "none (too small)";
+}
+showStock();
+function stockInputs() {
+  return { w: +$("#stockW").value, d: +$("#stockD").value, h: +$("#stockH").value };
+}
+for (const id of ["stockW", "stockD", "stockH"]) {
+  $("#" + id).addEventListener("input", () => {
+    const v = stockInputs(), S = M.stock;
+    $("#stockApply").disabled = v.w === S.w && v.d === S.d && v.h === S.h;
+  });
+  $("#" + id).addEventListener("keydown", e => { if (e.key === "Enter" && !$("#stockApply").disabled) setStock(stockInputs()); });
+}
+$("#stockApply").onclick = () => setStock(stockInputs());
+$("#stockCube").onclick = () => setStock({ w: 6, d: 6, h: 6 });
+async function setStock(size) {
+  clearNotes("stock");
+  try {
+    const r = await fetch("/api/stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(size) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    const m = await fetch("/api/machine");
+    if (m.ok) Object.assign(M, await m.json());
+    else M.stock = data.stock;
+  } catch (e) {
+    note("err", `Couldn't set the stock size: ${e.message}`, "stock");
+    showStock();
+    return;
+  }
+  computeG();
+  buildStock();
+  zLowLine.geometry.dispose();
+  zLowLine.geometry = zLowGeom();
+  zLowLine.computeLineDistances();
+  showStock();
+  updatePart();
+  if (sim) note("warn", "The stock size changed: slice again before cutting.", "stock");
+}
 $("#spCut").textContent = `${M.cut_speed} steps/s · ${(M.cut_speed / M.spi.Z * 60).toFixed(2)} in/min`;
 $("#spTravel").textContent = `${M.travel_speed} steps/s · ${(M.travel_speed / M.spi.X * 60).toFixed(1)} in/min`;
 $("#spTurn").textContent = `${M.travel_speed} steps/s · ${(M.travel_speed * 360 / M.steps_per_rev).toFixed(0)}°/s`;
@@ -829,7 +897,8 @@ function partScale() {
   if (!stl) return null;
   const s = settings(), u = UNIT_IN[s.units];
   const lift = s.partoff ? s.kerf / 2 : 0;     // same as the slicer: the part-off cut runs just under the part
-  const scale = s.fit ? 0.98 * Math.min((G.cutH - lift) / (stl.height * u), G.safeR / (stl.radius * u)) : s.scale;
+  // Fit: as big as fits (full cuttable height, the safe diameter); same as the server.
+  const scale = s.fit ? Math.max(0.001, 0.999 * Math.min((G.cutH - lift) / (stl.height * u), G.safeR / (stl.radius * u))) : s.scale;
   return { scale, lift, k: u * scale, h: stl.height * u * scale, d: 2 * stl.radius * u * scale };
 }
 
@@ -841,12 +910,15 @@ function updatePart() {
   partMesh.scale.setScalar(ps.k);
   partMesh.position.y = G.zLow + ps.lift + 0.004;   // + a hair so its bottom doesn't flicker against the base
   let state = "ok";
-  if (ps.h + ps.lift > G.cutH + 1e-6) {
+  if (G.safeR <= 0) {
+    state = "err";
+    note("err", `The stock is too small: with up to ${M.placement_tol_in} in placement error nothing is guaranteed to fit.`, "fit");
+  } else if (ps.h + ps.lift > G.cutH + 1e-6) {
     state = "err";
     note("err", `The part is ${ps.h.toFixed(2)} in tall but only ${G.cutH.toFixed(2)} in of the stock can be cut. Scale it down or turn on Fit to stock.`, "fit");
   } else if (ps.d / 2 > G.half + 1e-6) {
     state = "warn";
-    note("warn", `The part is ${ps.d.toFixed(2)} in across, wider than the ${M.stock_in} in stock: it will have flat sides.`, "fit");
+    note("warn", `The part is ${ps.d.toFixed(2)} in across, wider than the ${2 * G.half} in stock: it will have flat sides.`, "fit");
   } else if (ps.d / 2 > G.safeR + 1e-6) {
     state = "warn";
     note("warn", `The part is ${ps.d.toFixed(2)} in across. With the stock up to ${M.placement_tol_in} in off-centre, only ${(2 * G.safeR).toFixed(2)} in is guaranteed.`, "fit");
@@ -974,6 +1046,7 @@ function parseGcode(text) {
     const comment = ci >= 0 ? raw.slice(ci + 1) : "";
     if (kerf === null) { const km = comment.match(/kerf\s+([\d.]+)\s*in/i); if (km) kerf = +km[1]; }
     if (/^\s*part-off/i.test(comment)) partOff = true;
+    if (/^\s*top-off/i.test(comment)) ops.push({ k: "topoff", ln: i + 1 });
     const line = (ci >= 0 ? raw.slice(0, ci) : raw).replace(/\(.*?\)/g, "").trim().toUpperCase();
     if (!line) return;
     const vals = {}, codes = [];
@@ -1002,6 +1075,7 @@ function buildTimeline(gc) {
   let x = G.load.x, z = G.load.z, a = 0, t = 0;
   const segs = [], groups = [], pauses = [];
   const start = { x, z };
+  let topOff = null, topOffNext = false;     // the top-off cut: the slab above it is gone once it ends
   let g = { a, segs: [], t0: 0, t1: 0 };
   groups.push(g);
   for (const op of gc.ops) {
@@ -1016,6 +1090,7 @@ function buildTimeline(gc) {
       const s = { k: "move", t0: t, t1: t + dom / v, x0: x, z0: z, x1, z1, a, cut: op.cut, g: groups.length - 1, ln: op.ln };
       segs.push(s);
       g.segs.push(s);
+      if (topOffNext && op.cut) { topOff = { t: s.t1, h: wy(z1) }; topOffNext = false; }
       t = s.t1;
       g.t1 = t;
       x = x1; z = z1;
@@ -1026,12 +1101,14 @@ function buildTimeline(gc) {
       a = op.a;
       if (g.segs.length) { g = { a, segs: [], t0: t, t1: t, partOff: !!op.po }; groups.push(g); }
       else { g.a = a; g.t0 = g.t1 = t; g.partOff = !!op.po; }
+    } else if (op.k === "topoff") {
+      topOffNext = true;
     } else if (op.k === "pause") {
       pauses.push({ t, msg: op.msg, ln: op.ln });
     } else if (op.k === "end") break;
   }
   if (!g.segs.length && groups.length > 1) groups.pop();
-  return { segs, groups, pauses, T: t, start, kerf: gc.kerf };
+  return { segs, groups, pauses, T: t, start, kerf: gc.kerf, topOff };
 }
 
 // ---- foam: one convex polygon per level, in the plate's frame (machine X/Y) ----
@@ -1040,8 +1117,8 @@ function buildTimeline(gc) {
 // whose edge ids match, so the cut faces come out smooth instead of stair-stepped.
 const CUT_ID = 4;
 function initialPolys(nl) {
-  const s = G.half;
-  const sq = [[s, s, 0], [-s, s, 1], [-s, -s, 2], [s, -s, 3]];
+  const sx = G.hx, sy = G.hy;
+  const sq = [[sx, sy, 0], [-sx, sy, 1], [-sx, -sy, 2], [sx, -sy, 3]];
   return Array.from({ length: nl }, () => sq);
 }
 
@@ -1133,7 +1210,11 @@ function foamAt(t) {
   const base = polysAtGroupStart(gi);
   const mins = sim.tmpMins.fill(Infinity);
   levelMins(sim.groups[gi].segs, t, mins);
-  return applyMins(base, mins, sim.groups[gi].a, CUT_ID + gi);
+  const polys = applyMins(base, mins, sim.groups[gi].a, CUT_ID + gi);
+  if (!sim.topOff || t < sim.topOff.t) return polys;
+  // Top-off done: the slab above the cut (the kerf melts half a kerf below the wire) is lifted off.
+  const first = Math.ceil((sim.topOff.h - sim.halfKerf) / DH - 0.5);
+  return polys.map((p, i) => i >= first ? null : p);
 }
 
 // ---- foam mesh: stacked slabs, rebuilt into reusable buffers ----
@@ -1252,7 +1333,7 @@ function buildSim(gc, summary, fromStl) {
   disposeSim();
   const tl = buildTimeline(gc);
   if (!tl.segs.length) { note("err", "That program has no moves.", "slice"); return; }
-  const nl = Math.ceil(M.stock_in / DH - 1e-9);
+  const nl = Math.ceil(M.stock.h / DH - 1e-9);
   const kerf = tl.kerf ?? summary?.kerf_in ?? 0.03;
   sim = { ...tl, summary: summary || {}, fromStl, kerf, halfKerf: kerf / 2, nl, cache: { g: -1, polys: null },
     tmpMins: new Float32Array(nl), lastFoamKey: null };

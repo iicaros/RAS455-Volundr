@@ -37,12 +37,26 @@ def to_gcode(plan, machine, name="part"):
         f"; part {plan['height_in']:.3f} in tall x {plan['diameter_in']:.3f} in diameter "
         f"(scale {plan['scale']:.4f}, model units {plan['units']})",
         f"; {plan['passes']} passes of {plan['degrees_per_pass']:g} deg, kerf {plan['kerf_in']:g} in"
+        + (", first cutting off the stock above the part" if plan.get("top_off") else "")
         + (", then a part-off cut" if plan.get("part_off") else ""),
         f"; estimated time {int(est // 3600)} h {int(est % 3600 // 60)} min, "
         f"{plan['pauses']} offcut pauses",
         f"; cut speed {m['cut_speed']} steps/s, travel {m['travel_speed']} steps/s",
         "G20 G90",
     ]
+    def moves(segs, pos):
+        px, pz = pos
+        for x, z, speed in segs:
+            dom = max(abs(x - px), abs(z - pz))
+            if dom == 0:
+                continue
+            length = math.hypot((x - px) / spi_x, (z - pz) / spi_z)
+            feed = length / (dom / speed) * 60           # in/min along the path
+            code = "G1" if speed < m["travel_speed"] else "G0"
+            out.append(f"{code} {xz(x, z)} F{feed:.4f}")
+            px, pz = x, z
+        return px, pz
+
     entry = plan["entry_steps"]
     n = sum(1 for p in plan["pass_list"] if not p.get("label"))
     i = 0
@@ -54,16 +68,12 @@ def to_gcode(plan, machine, name="part"):
             out.append(f"; pass {i}/{n}")
         out.append(f"G0 {xz(*entry)}")
         out.append(f"G0 A{p['a_offset'] * deg_per_step:.2f}")
-        px, pz = entry
-        for x, z, speed in p["segments"]:
-            dom = max(abs(x - px), abs(z - pz))
-            if dom == 0:
-                continue
-            length = math.hypot((x - px) / spi_x, (z - pz) / spi_z)
-            feed = length / (dom / speed) * 60           # in/min along the path
-            code = "G1" if speed < m["travel_speed"] else "G0"
-            out.append(f"{code} {xz(x, z)} F{feed:.4f}")
-            px, pz = x, z
+        pos = entry
+        if p.get("top_off"):
+            out.append(f"; top-off: cut across the block {p['top_off']['z_in']:.3f} in above the lowest wire, just over the part")
+            pos = moves(p["top_off"]["segments"], pos)
+            out.append("M0 ; lift off the top offcut, then continue")
+        moves(p["segments"], pos)
         if p["pause_after"]:
             out.append("M0 ; remove the offcut, then continue")
     out.append(f"G0 {xz(*entry)}")

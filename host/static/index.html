@@ -117,6 +117,8 @@
   #jobText { flex-basis: 100%; color: var(--muted); font-size: 13px; }
   #jobText.err { color: #ff8d90; }
   #confirmBtn { background: var(--ok); border-color: var(--ok); color: #06121f; font-weight: 600; }
+  .stockset { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .stockset input { width: 64px; font-family: var(--mono); }
   .margin-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
   .margin-row input { width: 80px; font-family: var(--mono); }
 
@@ -162,6 +164,12 @@
   <section class="card job">
     <h2>Job</h2>
     <div class="stages" id="stages"></div>
+    <span class="stockset" title="Stock size in inches: width along X (plate at its load angle) × depth along the wire × height above the turntable">
+      Stock <input id="stockW" type="number" min="0.5" max="24" step="0.25" value="6" aria-label="Stock width along X (in)">
+      × <input id="stockD" type="number" min="0.5" max="24" step="0.25" value="6" aria-label="Stock depth along the wire (in)">
+      × <input id="stockH" type="number" min="0.5" max="24" step="0.25" value="6" aria-label="Stock height (in)"> in
+      <button id="stockSet" type="button" disabled>Set</button>
+    </span>
     <button id="jobStart">Start: home &amp; load</button>
     <button id="confirmBtn" hidden>Stock placed</button>
     <button id="cutBtn" hidden>Start cutting</button>
@@ -191,7 +199,7 @@
         <input id="gcodeFile" type="file" accept=".gcode,.nc,.txt" hidden>
         <a id="dlLink" href="/api/program.gcode" hidden><button type="button">Download G-code</button></a>
       </div>
-      <p class="hint">The part is placed in the top ~4.2 in of the 6 in cube (the wire can't reach the bottom 1.84 in) and centred on the plate. Its spin axis must be the model's Z axis. The stock may sit up to 0.5 in off-centre, so parts up to 5 in across are safe.</p>
+      <p class="hint" id="slicerHint">The part is placed in the top ~4.2 in of the 6 in cube (the wire can't reach the bottom 2 in) and centred on the plate. Its spin axis must be the model's Z axis. The stock may sit up to 0.5 in off-centre, so parts up to 5 in across are safe.</p>
     </div>
     <div class="preview">
       <svg id="pv" viewBox="-4.2 -0.6 8.4 7.4"></svg>
@@ -218,7 +226,7 @@
         <input id="margin" type="number" min="0" max="4000" step="1">
         <span class="hint" style="margin:0">steps kept clear of both ends of X and the top of Z (Z's zero is already backed off its switch)</span>
       </div>
-      <p class="hint">Steps / unit converts to mm or degrees. Count full steps × microstepping. For example, a 200-step motor at 1/16 microstepping on an 8 mm lead screw is 400 steps/mm. The drivers run at 1/8 microstepping, so every step count here is in microsteps. The firmware hard-caps speed at 1600 steps/s for X and Z and 480 for A (200 and 60 full steps/s); anything above that runs at the cap. Settings are saved in this browser.</p>
+      <p class="hint">Steps / unit converts to mm or degrees. Count full steps × microstepping. For example, a 200-step motor at 1/16 microstepping on an 8 mm lead screw is 400 steps/mm. The drivers run at full steps (no microstepping jumpers). The firmware hard-caps speed at 200 steps/s for X and Z and 60 for A; anything above that runs at the cap. Settings are saved in this browser.</p>
     </div>
 
     <div class="card">
@@ -287,19 +295,19 @@ const AXES = [
 ];
 const MODES = ["idle", "moving", "jogging", "homing"];
 const FW_MIN_SPEED = 1;
-const MICROSTEPS = 8;                       // must match MICROSTEPS in src/main.cpp and host/server.py
+const MICROSTEPS = 1;                       // must match MICROSTEPS in src/main.cpp and host/server.py
 const FW_CAP = { X: 200 * MICROSTEPS, Z: 200 * MICROSTEPS, A: 60 * MICROSTEPS };   // MAX_SPEED_* in src/main.cpp
 
-// Calibrated 2026-12-04 in full steps: X 100 steps = 0.91 in, Z 100 steps = 0.806 in,
+// Calibrated in full steps: X 200 steps = 1.55 in (2026-12-08), Z 100 steps = 0.806 in,
 // A direct drive 200 steps/rev; times MICROSTEPS. Speeds default to the firmware caps.
 // Accelerations are 400 full steps/s^2: gentle enough that step moves don't jolt.
 const DEFAULTS = {
-  X: { unit: "in",  spu: 100 / 0.91 * MICROSTEPS,  speed: 1.82, accel: 3.64 },
+  X: { unit: "in",  spu: 200 / 1.55 * MICROSTEPS,  speed: 1.55, accel: 3.10 },
   Z: { unit: "in",  spu: 100 / 0.806 * MICROSTEPS, speed: 1.61, accel: 3.22 },
   A: { unit: "deg", spu: 200 / 360 * MICROSTEPS,   speed: 108,  accel: 720 },
 };
 const STEP_SIZES = { in: [0.01, 0.1, 1, 5], deg: [1.8, 15, 90, 360] };
-const CFG_KEY = "cnc.cfg.v3";   // bumped for 1/8 microstepping, so it replaces old settings
+const CFG_KEY = "cnc.cfg.v7";   // bumped when MICROSTEPS or a calibration changes, so old settings are replaced
 let cfg = loadCfg();
 let speedPct = +(localStorage.getItem("cnc.speedPct") || 50);
 const stepSel = {};             // per axis: selected step size
@@ -372,7 +380,7 @@ function buildAxes() {
     $(".goto", el).addEventListener("keydown", e => { if (e.key === "Enter") goTo(a.id); });
     $(".zeroBtn", el).onclick = () => send(`P ${a.id} 0`);
     const hb = $(".homeBtn", el);
-    if (hb) hb.onclick = () => send(`H ${a.id}`);
+    if (hb) hb.onclick = () => send(`H ${a.id} ${speedSteps(a.id)}`);   // same speed as Go
     const mb = $(".measureBtn", el);
     if (mb) mb.onclick = () => measure(a.id);
     host.appendChild(el);
@@ -470,7 +478,7 @@ The ${ax} axis must be at its far + end right now. ` +
 
 Start?`);
   if (!ok) return;
-  try { await api("/api/measure", { axis: ax }); }
+  try { await api("/api/measure", { axis: ax, speed: speedSteps(ax) }); }
   catch (e) { localLog("e", e.message); }
 }
 const STAGES = [
@@ -495,9 +503,9 @@ function renderJob() {
     return `<span class="stage ${cls}">${i + 1}. ${label}</span>`;
   }).join("");
   const jt = $("#jobText");
-  const s = job.stock_in || 6;
+  const S = state.stock || { w: 6, d: 6, h: 6 };
   jt.textContent = job.stage === "idle"
-    ? `Homes X then Z, moves both to max − margin, then waits for the ${s} × ${s} × ${s} in stock.`
+    ? `Homes X then Z, raises Z to max, moves X to max (both less the margin), then waits for the ${S.w} × ${S.d} × ${S.h} in stock.`
     : job.text.charAt(0).toUpperCase() + job.text.slice(1) + progressText(job);
   jt.className = failed ? "err" : "";
   const live = state.connected && state.status && state.status.x !== undefined;
@@ -509,7 +517,58 @@ function renderJob() {
   $("#cutBtn").hidden = job.stage !== "slicer";
   $("#cutBtn").disabled = !state.program;
   $("#jobAbort").hidden = !job.running;
+  renderStock(job);
 }
+
+// ---------- stock size ----------
+const STOCK_IDS = { w: "#stockW", d: "#stockD", h: "#stockH" };
+let shownStock = null;
+const stockInputs = () => Object.fromEntries(Object.entries(STOCK_IDS).map(([k, id]) => [k, +$(id).value]));
+function stockDirty() {
+  const S = state.stock, v = stockInputs();
+  return !!S && Object.keys(STOCK_IDS).some(k => v[k] !== S[k]);
+}
+function renderStock(job) {
+  const S = state.stock;
+  if (!S) return;
+  const key = `${S.w}x${S.d}x${S.h}`;
+  const editing = Object.values(STOCK_IDS).some(id => document.activeElement === $(id));
+  if (key !== shownStock) {
+    if (!editing) for (const [k, id] of Object.entries(STOCK_IDS)) $(id).value = S[k];
+    shownStock = key;
+    updateSlicerHint();
+  }
+  const cutting = job.running && ["cutting", "offcut"].includes(job.stage);
+  for (const id of Object.values(STOCK_IDS)) $(id).disabled = cutting;
+  $("#stockSet").disabled = cutting || !stockDirty();
+}
+async function setStock() {
+  try {
+    await api("/api/stock", stockInputs());     // the server logs the new size
+  } catch (e) {
+    localLog("e", e.message);
+    const S = state.stock;                       // put the saved size back in the inputs
+    if (S) for (const [k, id] of Object.entries(STOCK_IDS)) $(id).value = S[k];
+    $("#stockSet").disabled = true;
+  }
+}
+async function updateSlicerHint() {
+  let m;
+  try { m = await api("/api/machine"); } catch { return; }
+  const S = m.stock, tol = m.placement_tol_in, safe = Math.min(S.w, S.d) - 2 * tol;
+  const fmt = v => +v.toFixed(2);
+  const reach = m.cut_height_in !== undefined
+    ? `in the top ~${fmt(m.cut_height_in)} in of the ${S.w} × ${S.d} × ${S.h} in stock (the wire can't reach the bottom ${fmt(S.h - m.cut_height_in)} in)`
+    : `in the ${S.w} × ${S.d} × ${S.h} in stock above the lowest wire`;
+  $("#slicerHint").textContent = `The part is placed ${reach} and centred on the plate. Its spin axis must be the model's Z axis. ` +
+    `The stock may sit up to ${tol} in off-centre, so ` +
+    (safe > 0 ? `parts up to ${fmt(safe)} in across are safe.` : `nothing is guaranteed to fit: use bigger stock.`);
+}
+for (const id of Object.values(STOCK_IDS)) {
+  $(id).addEventListener("input", () => { $("#stockSet").disabled = !stockDirty(); });
+  $(id).addEventListener("keydown", e => { if (e.key === "Enter" && stockDirty()) setStock(); });
+}
+$("#stockSet").onclick = setStock;
 function fmtDur(sec) {
   sec = Math.round(sec);
   const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
@@ -588,20 +647,23 @@ function renderStats(p, error) {
     if (error) stats.firstChild.textContent = error;
     return;
   }
-  // Preview in inches: plate top at y = 0, stock 6 in cube above it (y up, so flip).
-  const half = (p.stock && p.stock.half_in) || 3, side = half * 2;
-  const cutH = (p.stock && p.stock.cut_height_in) || 4, base = side - cutH;
-  const Y = y => (6.2 - y).toFixed(3);
-  let g = `<rect x="${-half}" y="${Y(side)}" width="${side}" height="${side}" fill="#2a2f37" stroke="#48505c" stroke-width="0.03"/>`;
-  g += `<rect x="${-half}" y="${Y(base)}" width="${side}" height="${base}" fill="#22262c"/>`;
-  g += `<line x1="-4.2" x2="4.2" y1="${Y(base)}" y2="${Y(base)}" stroke="#e0a33a" stroke-width="0.025" stroke-dasharray="0.12 0.08"/>`;
+  // Preview in inches, seen along the wire: plate top at y = 0, stock above it (y up, so flip).
+  const st = p.stock || {}, size = st.size_in || [6, 6, 6];
+  const half = st.half_x_in || st.half_in || size[0] / 2, side = half * 2, H = size[2];
+  const cutH = st.cut_height_in || 4, base = H - cutH;
+  const vw = Math.max(4.2, half + 1.2), top = H + 0.2;
+  svg.setAttribute("viewBox", `${-vw} -0.6 ${2 * vw} ${top + 1.2}`);
+  const Y = y => (top - y).toFixed(3);
+  let g = `<rect x="${-half}" y="${Y(H)}" width="${side}" height="${H}" fill="#2a2f37" stroke="#48505c" stroke-width="0.03"/>`;
+  if (base > 0) g += `<rect x="${-half}" y="${Y(base)}" width="${side}" height="${base}" fill="#22262c"/>`;
+  g += `<line x1="${-vw}" x2="${vw}" y1="${Y(base)}" y2="${Y(base)}" stroke="#e0a33a" stroke-width="0.025" stroke-dasharray="0.12 0.08"/>`;
   g += `<rect x="-2" y="${Y(0)}" width="4" height="0.25" fill="#48505c"/>`;
   if (p.profile && p.profile.length) {
     const right = p.profile.map(([h, r]) => `${r.toFixed(3)},${Y(base + h)}`);
     const left = p.profile.slice().reverse().map(([h, r]) => `${(-r).toFixed(3)},${Y(base + h)}`);
     g += `<polygon points="${right.concat(left).join(" ")}" fill="rgba(77,163,255,.35)" stroke="#4da3ff" stroke-width="0.03"/>`;
   }
-  g += `<text x="-4.1" y="${Y(base) - 0.08}" font-size="0.28" fill="#e0a33a">lowest wire</text>`;
+  g += `<text x="${-vw + 0.1}" y="${Y(base) - 0.08}" font-size="0.28" fill="#e0a33a">lowest wire</text>`;
   svg.innerHTML = g;
 
   const rows = [];
@@ -629,8 +691,8 @@ function renderProgram() {
 
 const jobBusy = () => state.job && state.job.running && BUSY_STAGES.includes(state.job.stage);
 
-async function jobAction(action) {
-  try { await api(`/api/job/${action}`, {}); }
+async function jobAction(action, body = {}) {
+  try { await api(`/api/job/${action}`, body); }
   catch (e) { localLog("e", e.message); }
 }
 function stopAll() {
@@ -767,7 +829,8 @@ async function refreshPorts() {
 
 // ---------- wiring ----------
 $("#stopBtn").onclick = stopAll;
-$("#jobStart").onclick = () => jobAction("start");
+// Homing and the load moves run at the same per-axis speeds as Measure travel.
+$("#jobStart").onclick = () => jobAction("start", { speeds: { X: speedSteps("X"), Z: speedSteps("Z") } });
 $("#confirmBtn").onclick = () => jobAction("confirm");
 $("#cutBtn").onclick = () => {
   const p = state.program;

@@ -151,7 +151,9 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
         xc_steps            X step position with the wire over the plate centre
         z_low_steps         lowest wire Z position (steps) = bottom of the cut zone
         cut_height_in       usable stock height above z_low (inches)
-        stock_half_in       half the stock width (inches)
+        stock_w_in          stock width along machine X at the load angle (inches)
+        stock_d_in          stock depth along the wire (machine Y) (inches)
+        stock_h_in          stock height above the plate (inches; for the summary)
         placement_tol_in    how far off-centre the stock may sit, each way (inches)
         x_max_steps         X soft max
         z_max_steps         Z soft max
@@ -175,12 +177,19 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
     if height_in <= 0 or radius_in <= 0:
         raise ValueError("model is flat")
     tol = m.get("placement_tol_in", 0.0)
-    safe_r = m["stock_half_in"] - tol          # fits even with the stock off-centre
+    hx, hy = m["stock_w_in"] / 2, m["stock_d_in"] / 2
+    half_in = min(hx, hy)                      # largest circle inside the stock
+    safe_r = half_in - tol                     # fits even with the stock off-centre
+    if safe_r <= 0:
+        raise ValueError(f"the stock is too small: with up to {tol:g} in placement error "
+                         "nothing is guaranteed to fit")
     half_kerf = kerf_in / 2
     lift = half_kerf if part_off else 0.0      # part bottom above the lowest wire
     room = m["cut_height_in"] - lift           # height available for the part
     if fit:
-        scale = 0.98 * min(room / height_in, safe_r / radius_in)
+        # As big as fits: the full cuttable height, and the diameter that is safe even
+        # with the stock up to the placement tolerance off-centre.
+        scale = 0.999 * min(room / height_in, safe_r / radius_in)
     if height_in * scale > room + 1e-6:
         raise ValueError(f"part is {height_in * scale:.2f} in tall; only {m['cut_height_in']:.2f} in "
                          "of the stock can be cut. Check the model units, scale it down, or use Fit.")
@@ -195,45 +204,58 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
     if part_top_in > m["cut_height_in"] + 1e-6:
         errors.append(f"part is {height_in:.2f} in tall; only {m['cut_height_in']:.2f} in "
                       "of the stock can be cut. Scale it down or use Fit.")
-    if radius_in > m["stock_half_in"] + 1e-6:
+    if radius_in > half_in + 1e-6:
         warnings.append(f"part is {2 * radius_in:.2f} in across, wider than the "
-                        f"{2 * m['stock_half_in']:.0f} in stock: it will have flat sides.")
+                        f"{2 * half_in:g} in stock: it will have flat sides.")
     elif radius_in > safe_r + 1e-6:
         warnings.append(f"part is {2 * radius_in:.2f} in across; with the stock up to {tol:g} in "
                         f"off-centre only {2 * safe_r:.2f} in is guaranteed, so a side may come out flat.")
 
     stock_top_in = m["cut_height_in"]
     clear_in = 0.3                                            # above the stock top
-    corner_in = (m["stock_half_in"] + tol) * math.sqrt(2)     # off-centre cube's corner reach
+    corner_in = math.hypot(hx + tol, hy + tol)                # off-centre block's corner reach
     x_out_in = corner_in + 0.3                                # outside the spinning stock
     z_clear_in = stock_top_in + clear_in
     air_margin = 0.1     # treat foam as this much bigger than modelled before going fast
 
+    # Top-off: if there is stock above the part, the first pass starts with a
+    # horizontal cut across the whole block just above the part (the kerf melts down
+    # to the part's top), then pauses so the slab can be lifted off. After that no
+    # foam is left above the part.
+    top_off = stock_top_in - part_top_in > kerf_in + 0.05
+    z_top_in = part_top_in + half_kerf
+    # Height the passes start and end at: 0.5 in above the part. Without a top-off the
+    # stock is (nearly) no taller than the part, so also stay clear of its top.
+    z_pass_in = part_top_in + 0.5 if top_off else max(z_clear_in, part_top_in + 0.5)
+
     # Wire path for one pass, as (offset from plate centre, height), both inches.
-    # Above the part the profile is 0: the wire cuts down the centre line, which
-    # clears the stock above the part within the first opposite pair of passes.
-    path = [(x_out_in, z_clear_in), (half_kerf, z_clear_in), (half_kerf, stock_top_in + air_margin)]
-    top_levels = []
-    h = stock_top_in
-    while h > part_top_in + 1e-9:
-        top_levels.append(h)
-        h -= dh_in
-    for h in top_levels:
-        path.append((half_kerf, h))
+    if top_off:
+        # Nothing above the part: drop straight down beside its top through air.
+        path = [(x_out_in, z_pass_in), (radii[-1] + half_kerf, z_pass_in)]
+    else:
+        # Above the part the profile is 0: the wire cuts down the centre line, which
+        # clears the stock above the part within the first opposite pair of passes.
+        path = [(x_out_in, z_pass_in), (half_kerf, z_pass_in), (half_kerf, stock_top_in + air_margin)]
+        h = stock_top_in
+        while h > part_top_in + 1e-9:
+            path.append((half_kerf, h))
+            h -= dh_in
     for h, r in reversed(list(zip(heights, radii))):
         path.append((r + half_kerf, h))
     # Exit level with the part's bottom, so the move splits into a short cut and fast
     # travel once the wire is out of the foam.
     path.append((x_out_in, heights[0]))
-    path.append((x_out_in, z_clear_in))
+    path.append((x_out_in, z_pass_in))
 
-    # Foam model: one convex polygon per path level. Start from every place the cube
+    # Foam model: one convex polygon per path level. Start from every place the block
     # can be (placed square to the frame, up to tol off-centre), up to just above the
     # stock top. Polygons are in the plate's frame at the start of the cut.
     level_h = sorted({round(p[1], 6) for p in path})
-    sq = m["stock_half_in"] + tol + 0.05
-    square = [(sq, sq), (-sq, sq), (-sq, -sq), (sq, -sq)]
-    foam = {h: (list(square) if h <= stock_top_in + air_margin + 1e-9 else []) for h in level_h}
+    sx, sy = hx + tol + 0.05, hy + tol + 0.05
+    square = [(sx, sy), (-sx, sy), (-sx, -sy), (sx, -sy)]
+    # With a top-off, everything above the part's top is gone before the first pass.
+    foam_top = part_top_in if top_off else stock_top_in + air_margin
+    foam = {h: (list(square) if h <= foam_top + 1e-9 else []) for h in level_h}
 
     def in_foam(theta, a, b):
         """Could the wire (with its kerf, plus a margin) touch foam moving from a to b?
@@ -263,11 +285,41 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
         return (int(round(m["xc_steps"] + pt[0] * m["spi_x"])),
                 int(round(m["z_low_steps"] + pt[1] * m["spi_z"])))
 
+    def straight_segs(pts):
+        """Segments for a list of ((x, z) inches, cutting) points; returns (segs, s, cut_s)."""
+        segs, t, cut_t = [], 0.0, 0.0
+        prev_steps = to_steps(pts[0][0])
+        for pt, cutting in pts[1:]:
+            speed = m["cut_speed"] if cutting else m["travel_speed"]
+            bx, bz = to_steps(pt)
+            dom = max(abs(bx - prev_steps[0]), abs(bz - prev_steps[1]))
+            if dom == 0:
+                continue
+            segs.append((bx, bz, speed))
+            t += dom / speed
+            if cutting:
+                cut_t += dom / speed
+            prev_steps = (bx, bz)
+        return segs, t, cut_t
+
+    # Plate at its load angle (the first pass's), so the wire crosses the block's width.
+    reach = hx + tol + half_kerf + air_margin
+    top_segs, top_s, top_cut_s = [], 0.0, 0.0
+    if top_off:
+        top_segs, top_s, top_cut_s = straight_segs([
+            ((x_out_in, z_pass_in), False), ((x_out_in, z_top_in), False), ((reach, z_top_in), False),
+            ((-reach, z_top_in), True), ((-x_out_in, z_top_in), False),
+            # The cut slab is still on the block: cross back over its top.
+            ((-x_out_in, z_clear_in), False), ((x_out_in, z_clear_in), False),
+            ((x_out_in, z_pass_in), False)])
+
     a_step = m["steps_per_rev"] // passes
     plan_passes = []
     total_s = 0.0
     a_prev = 0
-    for idx in pass_order(passes):
+    order = pass_order(passes)
+    assert order[0] == 0          # the top-off runs at the load angle
+    for idx in order:
         theta = -2 * math.pi * idx / passes          # wire direction in the foam's frame
         ux, uy = math.cos(theta), math.sin(theta)
         segs, cut_s, prev = [], 0.0, path[0]
@@ -302,13 +354,18 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
             foam[h] = clip(foam[h], ux, uy, surface)
             if len(foam[h]) < 3 or area(foam[h]) < 1e-6:
                 foam[h] = []
-        plan_passes.append({
+        entry = {
             "index": idx,
             "a_offset": idx * a_step,
             "segments": segs,
             "cut_seconds": cut_s,
             "pause_after": offcut_pause_in > 0 and deepest >= offcut_pause_in,
-        })
+        }
+        if top_off and not plan_passes:
+            entry["top_off"] = {"segments": top_segs, "z_in": z_top_in, "cut_seconds": top_cut_s}
+            entry["cut_seconds"] += top_cut_s
+            total_s += top_s
+        plan_passes.append(entry)
         total_s += abs(idx * a_step - a_prev) / m["travel_speed"]   # plate turn
         a_prev = idx * a_step
 
@@ -316,30 +373,18 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
     # across the block at the lowest wire height, freeing the part from the uncut base.
     # Only the stock's width (plus margins) is cut at cut speed; the rest is travel.
     if part_off:
-        reach = m["stock_half_in"] + tol + half_kerf + air_margin
-        po_path = [((x_out_in, z_clear_in), False), ((x_out_in, 0.0), False), ((reach, 0.0), False),
-                   ((-reach, 0.0), True), ((-x_out_in, 0.0), False), ((-x_out_in, z_clear_in), False),
-                   ((x_out_in, z_clear_in), False)]
-        segs, cut_s = [], 0.0
-        prev_steps = to_steps(po_path[0][0])
-        for pt, cutting in po_path[1:]:
-            speed = m["cut_speed"] if cutting else m["travel_speed"]
-            bx, bz = to_steps(pt)
-            dom = max(abs(bx - prev_steps[0]), abs(bz - prev_steps[1]))
-            if dom == 0:
-                continue
-            segs.append((bx, bz, speed))
-            total_s += dom / speed
-            if cutting:
-                cut_s += dom / speed
-            prev_steps = (bx, bz)
+        segs, t, cut_s = straight_segs([
+            ((x_out_in, z_pass_in), False), ((x_out_in, 0.0), False), ((reach, 0.0), False),
+            ((-reach, 0.0), True), ((-x_out_in, 0.0), False), ((-x_out_in, z_pass_in), False),
+            ((x_out_in, z_pass_in), False)])
+        total_s += t
         total_s += abs(a_prev) / m["travel_speed"]         # plate back to 0
         plan_passes.append({"index": None, "label": "part-off", "a_offset": 0, "segments": segs,
                             "cut_seconds": cut_s, "pause_after": False})
 
     # Every target must sit inside the soft limits.
     for p in plan_passes:
-        for x, z, _ in p["segments"]:
+        for x, z, _ in p.get("top_off", {}).get("segments", []) + p["segments"]:
             if not (0 <= x <= m["x_max_steps"] and 0 <= z <= m["z_max_steps"]):
                 errors.append(f"path leaves the machine's travel (X {x}, Z {z} steps)")
                 break
@@ -360,11 +405,14 @@ def plan_cut(stl_bytes, *, machine, units="mm", scale=1.0, fit=False, passes=40,
         "degrees_per_pass": 360 / passes,
         "kerf_in": kerf_in,
         "part_off": part_off,
+        "top_off": top_off,
         "part_lift_in": lift,
         "profile": [[round(h, 4), round(r, 4)] for h, r in zip(heights, radii)],
-        "stock": {"half_in": m["stock_half_in"], "cut_height_in": m["cut_height_in"]},
-        "pauses": sum(p["pause_after"] for p in plan_passes),
-        "segments": sum(len(p["segments"]) for p in plan_passes),
+        "stock": {"half_in": half_in, "half_x_in": hx, "half_y_in": hy,
+                  "size_in": [m["stock_w_in"], m["stock_d_in"], m["stock_h_in"]],
+                  "cut_height_in": m["cut_height_in"]},
+        "pauses": sum(p["pause_after"] for p in plan_passes) + top_off,
+        "segments": sum(len(p["segments"]) for p in plan_passes) + len(top_segs),
         "estimate_s": total_s,
         "entry_steps": entry,
         "clear_box_steps": {"x_lo": int(m["xc_steps"] - x_out_in * m["spi_x"]),
