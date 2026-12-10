@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volundr Guide</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23272e; --line: #2f343d;
+    --text: #e6e8eb; --muted: #8b929c; --accent: #4da3ff; --bad: #e5484d;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; }
+  header h1 { font-size: 16px; margin: 0; flex: 1; }
+  header a { color: var(--text); text-decoration: none; border: 1px solid var(--line);
+    background: var(--panel-2); border-radius: 8px; padding: 6px 12px; font-size: 14px; }
+  header a:hover { border-color: #48505c; background: #2a2f37; }
+  main { max-width: 820px; margin: 0 auto; padding: 8px 24px 60px; }
+  h1, h2, h3 { line-height: 1.25; }
+  main h1 { font-size: 28px; margin: 24px 0 8px; }
+  main h2 { font-size: 21px; margin: 32px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  main h3 { font-size: 17px; margin: 24px 0 6px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 26px; }
+  li { margin: 4px 0; }
+  li > p { margin: 0 0 6px; }
+  li > ul, li > ol { margin: 6px 0; }
+  a { color: var(--accent); }
+  code { font-family: var(--mono); font-size: 13px; background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; overflow-x: auto; margin: 0 0 12px; }
+  pre code { background: none; border: 0; padding: 0; }
+  strong { color: #fff; }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guide</h1>
+  <a href="/" id="back" title="Back to the page you came from">← Back</a>
+</header>
+<script>
+  // Go back to whichever page opened the guide (Device or Slicer); with no history, go to Device.
+  document.getElementById("back").onclick = e => {
+    if (document.referrer.startsWith(location.origin) && history.length > 1) { e.preventDefault(); history.back(); }
+  };
+</script>
+<main id="doc"><p>Loading…</p></main>
+
+<script>
+// Renders README.md, served by the host at /README.md. A small Markdown subset:
+// headings, paragraphs, nested lists, code fences, inline code, bold, italics and links.
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function inline(s) {
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+  s = esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|\W)\*(?!\s)(.+?)\*(?=\W|$)/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g, '$1<a href="$2">$2</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[i])}</code>`);
+}
+
+const LIST = /^([-*+]|\d+[.)])\s+(.*)$/;
+const indentOf = l => l.match(/^ */)[0].length;
+const isBlockStart = l => /^(#{1,6}\s|```)/.test(l) || LIST.test(l);
+
+function blocks(lines) {
+  let html = "", i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+
+    if (line.startsWith("```")) {
+      const body = [];
+      for (i++; i < lines.length && !lines[i].startsWith("```"); i++) body.push(lines[i]);
+      i++;
+      html += `<pre><code>${esc(body.join("\n"))}</code></pre>`;
+      continue;
+    }
+
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { html += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`; i++; continue; }
+
+    const m = line.match(LIST);
+    if (m) {
+      const ordered = /\d/.test(m[1]);
+      const start = ordered ? parseInt(m[1], 10) : 1;
+      let items = "";
+      while (i < lines.length) {
+        const im = lines[i].match(LIST);
+        if (!im || /\d/.test(im[1]) !== ordered) break;
+        const pad = lines[i].length - im[2].length;   // content column of this item
+        const body = [im[2]];
+        for (i++; i < lines.length; i++) {
+          const l = lines[i];
+          if (!l.trim()) {
+            // A blank line continues the item only if indented content follows.
+            let j = i + 1;
+            while (j < lines.length && !lines[j].trim()) j++;
+            if (j < lines.length && indentOf(lines[j]) >= pad) { body.push(""); continue; }
+            break;
+          }
+          if (indentOf(l) >= Math.min(pad, 2)) body.push(l.slice(Math.min(indentOf(l), pad)));
+          else if (!isBlockStart(l) && body[body.length - 1] !== "") body.push(l);   // lazy continuation
+          else break;
+        }
+        items += `<li>${blocks(body)}</li>`;
+        while (i < lines.length && !lines[i].trim()) {
+          // Blank lines between items of the same list.
+          let j = i;
+          while (j < lines.length && !lines[j].trim()) j++;
+          if (j < lines.length && LIST.test(lines[j]) && indentOf(lines[j]) === 0) i = j; else break;
+        }
+      }
+      html += ordered
+        ? `<ol${start !== 1 ? ` start="${start}"` : ""}>${items}</ol>`
+        : `<ul>${items}</ul>`;
+      continue;
+    }
+
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) para.push(lines[i++].trim());
+    html += `<p>${inline(para.join(" "))}</p>`;
+  }
+  return html;
+}
+
+fetch("/README.md", { cache: "no-store" })
+  .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+  .then(md => { document.getElementById("doc").innerHTML = blocks(md.replace(/\r/g, "").split("\n")); })
+  .catch(e => { document.getElementById("doc").innerHTML = `<p class="err">Couldn't load the guide: ${esc(String(e.message || e))}</p>`; });
+</script>
+</body>
+</html>

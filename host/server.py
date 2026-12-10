@@ -493,6 +493,23 @@ class Machine:
         passes = sum(1 for p in plan if p[0] == "rotate")
         pass_no = 0
 
+        # Echo each G-code line to the console when the board starts running it, not when it is
+        # queued (the board buffers QUEUE_AHEAD moves). A queued move starts once every move
+        # before it is done, so move n (0-based) is running when qd - qd0 >= n.
+        src = prog["text"].splitlines()
+        queued = deque()          # (move index, line number) sent but not yet echoed
+        last_echo = [0]
+
+        def echo(ln):
+            if ln and ln != last_echo[0] and ln <= len(src):
+                last_echo[0] = ln
+                self._log("g", f"{ln}: {src[ln - 1].strip()}")
+
+        def echo_running(st):
+            done = st["qd"] - qd0
+            while queued and queued[0][0] <= done:
+                echo(queued.popleft()[1])
+
         def set_progress(ln):
             remaining = max(0.0, total_s - done_s)
             with self.state_lock:
@@ -501,8 +518,14 @@ class Machine:
                                  "elapsed_s": time.time() - t_start, "remaining_s": remaining}
 
         def drain():
-            self._wait_status(lambda st: st["qd"] - qd0 >= sent and not st["mx"] and not st["mz"],
-                              "finishing moves", fresh=False)
+            def done(st):
+                echo_running(st)
+                return st["qd"] - qd0 >= sent and not st["mx"] and not st["mz"]
+            self._wait_status(done, "finishing moves", fresh=False)
+
+        def room(st):
+            echo_running(st)
+            return sent - (st["qd"] - qd0) < QUEUE_AHEAD
 
         prev = cur
         for p in plan:
@@ -510,10 +533,11 @@ class Machine:
                 raise JobError(self.job_abort)
             if p[0] == "move":
                 _, ln, x, z, v = p
-                self._wait_status(lambda st: sent - (st["qd"] - qd0) < QUEUE_AHEAD, "queue room", fresh=False)
+                self._wait_status(room, "queue room", fresh=False)
                 ok, err = self.send(f"Q {x} {z} {v:.4f}")
                 if not ok:
                     raise JobError(err)
+                queued.append((sent, ln))
                 sent += 1
                 done_s += max(abs(x - prev[0]), abs(z - prev[1])) / v
                 prev = (x, z)
@@ -522,11 +546,13 @@ class Machine:
                 drain()
                 pass_no += 1
                 set_progress(p[1])
+                echo(p[1])
                 tgt = p[2]
                 self.send(f"G A {tgt} {TRAVEL_SPEED}")
                 self._wait_status(lambda st: not st["ma"] and st["a"] == tgt, "turning the plate", 120)
             elif p[0] == "pause":
                 drain()
+                echo(p[1])
                 self._job_set("offcut", p[2][:1].upper() + p[2][1:])
                 self.job_confirm.clear()
                 self.job_confirm.wait()
@@ -704,6 +730,17 @@ def index():
 @app.get("/slicer")
 def slicer_page():
     return send_from_directory(STATIC_DIR, "slicer.html")
+
+
+@app.get("/guide")
+def guide_page():
+    return send_from_directory(STATIC_DIR, "guide.html")
+
+
+@app.get("/README.md")
+def readme():
+    # The repo README, rendered by the guide page.
+    return send_from_directory(Path(__file__).parent.parent, "README.md", mimetype="text/plain")
 
 
 @app.get("/static/<path:path>")

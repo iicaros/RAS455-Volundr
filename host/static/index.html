@@ -50,64 +50,82 @@
   #banner.show { display: flex; gap: 12px; align-items: center; }
   #banner button { margin-left: auto; padding: 3px 10px; }
 
-  main { padding: 16px 20px 24px; display: grid; gap: 16px;
-    grid-template-columns: repeat(3, minmax(250px, 1fr)); }
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  main { flex: 1; padding: 16px 20px 20px; display: grid; gap: 16px;
+    grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); grid-template-rows: auto 1fr 1fr; }
+  .axis { display: flex; flex-direction: column; }
+  .axis .jog { flex: 1; min-height: 64px; }
+  #axes { display: contents; }
+  .job { order: 0; }
+  .axis[data-axis=X] { order: 1; }
+  .console { order: 2; display: flex; flex-direction: column; }
+  .axis[data-axis=Z] { order: 3; }
+  .axis[data-axis=A] { order: 4; }
+  .console #log { flex: 1; min-height: 160px; height: 0; }
+  header a { color: inherit; text-decoration: none; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .axis-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+  .axis-status { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
   .axis-head { display: flex; align-items: baseline; gap: 10px; }
   .axis-letter { font-size: 26px; font-weight: 700; }
   .axis-sub { color: var(--muted); }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; min-height: 22px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin: 4px 0 6px; min-height: 22px; }
   .chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--panel-2); color: var(--muted); }
   .chip.moving { background: rgba(77,163,255,.15); color: var(--accent); }
   .chip.hit { background: rgba(229,72,77,.18); color: #ff8d90; font-weight: 600; }
   .chip.homed { background: rgba(63,182,122,.15); color: var(--ok); }
 
-  .readout { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 34px;
-    font-weight: 600; margin: 6px 0 0; letter-spacing: -.5px; }
+  .readout { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 30px;
+    font-weight: 600; margin: 2px 0 0; letter-spacing: -.5px; line-height: 1.2; }
   .readout .unit { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 4px; }
   .steps { font-family: var(--mono); color: var(--muted); font-size: 12px; }
-  .travel { color: var(--muted); font-size: 12px; margin: 2px 0 14px; min-height: 18px; }
+  .travel { color: var(--muted); font-size: 12px; }
   .travel b { color: var(--text); font-weight: 500; font-family: var(--mono); }
   .lockNote { color: var(--warn); font-size: 12px; min-height: 0; }
 
   .jog { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-  .jog button { padding: 16px 0; font-size: 16px; font-weight: 600; user-select: none; touch-action: none; }
+  .jog button { padding: 12px 0; font-size: 16px; font-weight: 600; user-select: none; touch-action: none; }
   .jog button.active { background: var(--accent); border-color: var(--accent); color: #06121f; }
   .jog small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 2px; }
   .jog button.active small { color: #06121f; }
 
   .row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
   .row > input { width: 0; flex: 1; font-family: var(--mono); }
-  .label { color: var(--muted); font-size: 12px; margin: 10px 0 6px; }
+  .label { color: var(--muted); font-size: 12px; margin: 6px 0 4px; }
   .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: 1; }
   .seg button { border: 0; border-radius: 0; flex: 1; padding: 5px 0; background: transparent;
     font-family: var(--mono); font-size: 12px; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button.sel { background: var(--panel-2); color: var(--accent); }
 
-  .wide { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: 1.1fr 1fr; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
     margin: 0 0 12px; font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 0 6px 6px 0; }
-  td { padding: 3px 6px 3px 0; }
-  td input { width: 100%; font-family: var(--mono); }
-  td:first-child { font-weight: 700; width: 28px; }
   .hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
-  .speed-row { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-  .speed-row input[type=range] { flex: 1; accent-color: var(--accent); padding: 0; border: 0; }
-  #speedVal { font-family: var(--mono); width: 46px; text-align: right; }
 
   #log { height: 210px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 10px; font: 12px/1.5 var(--mono); }
   #log .e { color: #ff8d90; } #log .i { color: var(--text); } #log .s { color: var(--muted); }
   #log .t { color: #59606b; margin-right: 8px; }
   #log .tx { color: var(--accent); }
+  #log .g { color: var(--text); }
   .keys { color: var(--muted); font-size: 12px; margin-top: 12px; line-height: 1.9; }
   kbd { font: 11px var(--mono); background: var(--panel-2); border: 1px solid var(--line);
     border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--text); }
 
-  .job { grid-column: 1 / -1; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .job { grid-column: 1 / -1; display: flex; gap: 20px; align-items: stretch; }
+  .job-main { flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .job-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  /* A sliced part is loaded and the machine is ready: make the next click obvious. */
+  #jobStart.ready { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 700;
+    animation: readyGlow 1.6s ease-in-out infinite; }
+  #jobStart.ready:hover { background: #6cb4ff; border-color: #6cb4ff; }
+  @keyframes readyGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(77,163,255,.55); }
+    50% { box-shadow: 0 0 0 7px rgba(77,163,255,0); } }
+  @media (prefers-reduced-motion: reduce) { #jobStart.ready { animation: none; } }
+  .bigLink { display: flex; align-items: center; justify-content: center; padding: 0 36px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text);
+    text-decoration: none; font-size: 16px; font-weight: 600; white-space: nowrap; }
+  .bigLink:hover { border-color: #48505c; background: #2a2f37; }
   .job h2 { margin: 0; }
   .stages { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
   .stage { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--panel-2); color: var(--muted); }
@@ -117,31 +135,12 @@
   #jobText { flex-basis: 100%; color: var(--muted); font-size: 13px; }
   #jobText.err { color: #ff8d90; }
   #confirmBtn { background: var(--ok); border-color: var(--ok); color: #06121f; font-weight: 600; }
-  .stockset { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-  .stockset input { width: 64px; font-family: var(--mono); }
-  .margin-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-  .margin-row input { width: 80px; font-family: var(--mono); }
 
-  .slicer { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(280px, 1fr) 1.2fr; gap: 20px; }
-  .form { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; }
-  .form label { color: var(--muted); font-size: 13px; }
-  .form input[type=number] { width: 100px; font-family: var(--mono); }
-  .form .inline { display: flex; gap: 10px; align-items: center; }
-  .form input[type=file] { border: 0; padding: 0; font-size: 12px; }
-  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   #cutBtn { background: var(--warn); border-color: var(--warn); color: #1a1205; font-weight: 700; }
-  .preview { display: flex; gap: 16px; align-items: flex-start; }
-  .preview svg { width: 240px; flex: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
-  .stats { font-size: 13px; line-height: 1.8; }
-  .stats b { font-family: var(--mono); font-weight: 500; }
-  .stats .warn { color: var(--warn); }
-  .stats .err { color: #ff8d90; }
-  .empty { color: var(--muted); font-size: 13px; }
 
   @media (max-width: 900px) {
-    .slicer { grid-template-columns: 1fr; }
-    main { grid-template-columns: 1fr; }
-    .wide { grid-template-columns: 1fr; }
+    main { grid-template-columns: 1fr; grid-template-rows: none; }
+    .console #log { height: 210px; flex: none; }
   }
 </style>
 </head>
@@ -149,7 +148,6 @@
 
 <header>
   <h1>RAS455 Foam CNC</h1>
-  <a href="/slicer" title="3D part view and cut simulator"><button type="button">Slicer &amp; simulator</button></a>
   <span id="connPill" class="pill"><span class="dot"></span><span id="connText">connecting…</span></span>
   <select id="portSel" title="Serial port"></select>
   <button id="connectBtn">Connect</button>
@@ -162,101 +160,56 @@
 
 <main>
   <section class="card job">
-    <h2>Job</h2>
-    <div class="stages" id="stages"></div>
-    <span class="stockset" title="Stock size in inches: width along X (plate at its load angle) × depth along the wire × height above the turntable">
-      Stock <input id="stockW" type="number" min="0.5" max="24" step="0.25" value="6" aria-label="Stock width along X (in)">
-      × <input id="stockD" type="number" min="0.5" max="24" step="0.25" value="6" aria-label="Stock depth along the wire (in)">
-      × <input id="stockH" type="number" min="0.5" max="24" step="0.25" value="6" aria-label="Stock height (in)"> in
-      <button id="stockSet" type="button" disabled>Set</button>
-    </span>
-    <button id="jobStart">Start: home &amp; load</button>
-    <button id="confirmBtn" hidden>Stock placed</button>
-    <button id="cutBtn" hidden>Start cutting</button>
-    <button id="jobAbort" hidden>Abort</button>
-    <div id="jobText"></div>
+    <div class="job-main">
+      <div class="job-row">
+        <h2>Job</h2>
+        <button id="jobStart">Start: home &amp; load</button>
+        <button id="confirmBtn" hidden>Stock placed</button>
+        <button id="cutBtn" hidden>Start cutting</button>
+        <button id="jobAbort" hidden>Abort</button>
+        <div class="stages" id="stages"></div>
+      </div>
+      <div id="jobText"></div>
+    </div>
+    <a class="bigLink" href="/guide" title="How to set up and use the machine">Guide</a>
+    <a class="bigLink" href="/slicer" title="3D part view and cut simulator">Slicer</a>
   </section>
 
-  <section class="card slicer">
-    <div>
-      <h2>Slicer</h2>
-      <div class="form">
-        <label for="stlFile">STL</label><input id="stlFile" type="file" accept=".stl">
-        <label for="units">Model units</label>
-        <select id="units"><option value="mm">mm</option><option value="in">inches</option><option value="cm">cm</option></select>
-        <label for="scale">Scale</label>
-        <div class="inline"><input id="scale" type="number" value="1" min="0.01" step="any">
-          <label><input id="fit" type="checkbox"> fit to stock</label></div>
-        <label for="passes">Passes</label>
-        <div class="inline"><select id="passes"></select><span class="hint" style="margin:0" id="passHint"></span></div>
-        <label for="kerf">Kerf (in)</label><input id="kerf" type="number" value="0.03" min="0" max="0.25" step="0.005">
-        <label for="offcut">Offcut pauses</label>
-        <label><input id="offcut" type="checkbox" checked> pause after passes that free a big piece</label>
-      </div>
-      <div class="btns">
-        <button id="sliceBtn">Slice</button>
-        <button id="gcodeBtn" type="button">Load G-code…</button>
-        <input id="gcodeFile" type="file" accept=".gcode,.nc,.txt" hidden>
-        <a id="dlLink" href="/api/program.gcode" hidden><button type="button">Download G-code</button></a>
-      </div>
-      <p class="hint" id="slicerHint">The part is placed in the top ~4.2 in of the 6 in cube (the wire can't reach the bottom 2 in) and centred on the plate. Its spin axis must be the model's Z axis. The stock may sit up to 0.5 in off-centre, so parts up to 5 in across are safe.</p>
-    </div>
-    <div class="preview">
-      <svg id="pv" viewBox="-4.2 -0.6 8.4 7.4"></svg>
-      <div class="stats" id="stats"><span class="empty">Slice an STL or load a G-code file to see it here.</span></div>
-    </div>
-  </section>
+  <div id="axes"></div>
 
-  <div id="axes" style="display: contents"></div>
-
-  <section class="wide">
-    <div class="card">
-      <h2>Speed &amp; axis settings</h2>
-      <div class="speed-row">
-        <span>Speed</span>
-        <input id="speed" type="range" min="10" max="100" step="5" value="50">
-        <span id="speedVal">50%</span>
-      </div>
-      <table>
-        <thead><tr><th></th><th>Unit</th><th>Steps / unit</th><th>Max speed (unit/s)</th><th>Accel (unit/s²)</th></tr></thead>
-        <tbody id="settings"></tbody>
-      </table>
-      <div class="margin-row">
-        <span>Limit margin</span>
-        <input id="margin" type="number" min="0" max="4000" step="1">
-        <span class="hint" style="margin:0">steps kept clear of both ends of X and the top of Z (Z's zero is already backed off its switch)</span>
-      </div>
-      <p class="hint">Steps / unit converts to mm or degrees. Count full steps × microstepping. For example, a 200-step motor at 1/16 microstepping on an 8 mm lead screw is 400 steps/mm. The drivers run at full steps (no microstepping jumpers). The firmware hard-caps speed at 200 steps/s for X and Z and 60 for A; anything above that runs at the cap. Settings are saved in this browser.</p>
+  <section class="card console">
+    <h2>Console</h2>
+    <div id="log"></div>
+    <div class="row" style="margin-top: 8px">
+      <input id="rawCmd" placeholder="raw command, e.g. M X 200 300" spellcheck="false" autocomplete="off">
+      <button id="rawSend">Send</button>
     </div>
-
-    <div class="card">
-      <h2>Console</h2>
-      <div id="log"></div>
-      <div class="row" style="margin-top: 8px">
-        <input id="rawCmd" placeholder="raw command, e.g. M X 200 300" spellcheck="false" autocomplete="off">
-        <button id="rawSend">Send</button>
-      </div>
-      <div class="keys">
-        Hold to jog: <kbd>←</kbd> <kbd>→</kbd> X &nbsp; <kbd>↓</kbd> <kbd>↑</kbd> Z &nbsp; <kbd>Q</kbd> <kbd>E</kbd> A&nbsp;·&nbsp;
-        <kbd>Space</kbd> / <kbd>Esc</kbd> stop all
-      </div>
+    <div class="keys">
+      Hold to jog: <kbd>←</kbd> <kbd>→</kbd> X &nbsp; <kbd>↓</kbd> <kbd>↑</kbd> Z &nbsp; <kbd>Q</kbd> <kbd>E</kbd> A&nbsp;·&nbsp;
+      <kbd>Space</kbd> / <kbd>Esc</kbd> stop all
     </div>
   </section>
 </main>
 
 <template id="axisTpl">
   <div class="card axis">
-    <div class="axis-head">
-      <span class="axis-letter"></span><span class="axis-sub"></span>
+    <div class="axis-top">
+      <div>
+        <div class="axis-head">
+          <span class="axis-letter"></span><span class="axis-sub"></span>
+        </div>
+        <div class="readout"><span class="pos">—</span><span class="unit"></span></div>
+        <div class="steps">— steps</div>
+      </div>
+      <div class="axis-status">
+        <div class="chips">
+          <span class="chip state">idle</span>
+          <span class="chip limit"></span>
+          <span class="chip home"></span>
+        </div>
+        <div class="travel"></div>
+      </div>
     </div>
-    <div class="chips">
-      <span class="chip state">idle</span>
-      <span class="chip limit"></span>
-      <span class="chip home"></span>
-    </div>
-    <div class="readout"><span class="pos">—</span><span class="unit"></span></div>
-    <div class="steps">— steps</div>
-    <div class="travel"></div>
 
     <div class="jog">
       <button class="jogNeg">− <small>hold</small></button>
@@ -278,8 +231,6 @@
     <div class="row">
       <button class="zeroBtn" style="flex:1" title="Call the current position 0">Set zero</button>
       <button class="homeBtn" style="flex:1" title="Drive toward the − limit switch, back off, set 0">Home</button>
-    </div>
-    <div class="row measureRow">
       <button class="measureBtn" style="flex:1"
         title="With the axis at its far + end: home it and record the distance as max travel">Measure travel</button>
     </div>
@@ -365,7 +316,7 @@ function buildAxes() {
     $(".axis-letter", el).textContent = a.id;
     $(".axis-sub", el).textContent = a.sub;
     if (!a.limit) {
-      for (const s of [".limit", ".home", ".homeBtn", ".measureRow", ".travel"]) $(s, el).remove();
+      for (const s of [".limit", ".home", ".homeBtn", ".measureBtn", ".travel"]) $(s, el).remove();
     }
 
     for (const [sel, dir] of [[".jogNeg", -1], [".jogPos", 1]]) {
@@ -399,35 +350,6 @@ function renderStepSizes(ax) {
     b.className = s === stepSel[ax] ? "sel" : "";
     b.onclick = () => { stepSel[ax] = s; renderStepSizes(ax); };
     seg.appendChild(b);
-  }
-}
-
-function buildSettings() {
-  const tb = $("#settings");
-  tb.innerHTML = "";
-  for (const a of AXES) {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${a.id}</td>` +
-      ["unit", "spu", "speed", "accel"].map(k =>
-        `<td><input data-k="${k}" ${k === "unit" ? 'maxlength="6"' : 'type="number" min="0" step="any"'}></td>`).join("");
-    for (const inp of tr.querySelectorAll("input")) {
-      const k = inp.dataset.k;
-      const v = cfg[a.id][k];
-      inp.value = typeof v === "number" ? +v.toFixed(4) : v;
-      inp.addEventListener("change", () => {
-        if (k === "unit") cfg[a.id].unit = inp.value.trim() || "steps";
-        else {
-          const v = parseFloat(inp.value);
-          if (!(v > 0)) { inp.value = cfg[a.id][k]; return; }
-          cfg[a.id][k] = v;
-        }
-        saveCfg();
-        renderStepSizes(a.id);
-        if (k === "accel" || k === "spu") pushAccel(a.id);
-        render();
-      });
-    }
-    tb.appendChild(tr);
   }
 }
 
@@ -483,9 +405,9 @@ Start?`);
 }
 const STAGES = [
   ["home_x", "Home X"], ["home_z", "Home Z"], ["to_load", "Load position"],
-  ["await_stock", "Place stock"], ["slicer", "Load part"], ["cutting", "Cutting"], ["done", "Done"],
+  ["await_stock", "Place stock"], ["cutting", "Cutting"], ["done", "Done"],
 ];
-const STAGE_ALIAS = { offcut: "cutting" };
+const STAGE_ALIAS = { offcut: "cutting", slicer: "cutting" };
 const BUSY_STAGES = ["home_x", "home_z", "to_load", "cutting", "offcut"];
 let lastJobStage = null, lastStageReached = -1;
 
@@ -511,64 +433,15 @@ function renderJob() {
   const live = state.connected && state.status && state.status.x !== undefined;
   $("#jobStart").hidden = job.running;
   $("#jobStart").disabled = !live;
+  $("#jobStart").classList.toggle("ready", live && !!state.program && !job.running);
   $("#jobStart").textContent = job.stage === "idle" ? "Start: home & load" : "Restart: home & load";
   $("#confirmBtn").hidden = !["await_stock", "offcut"].includes(job.stage);
   $("#confirmBtn").textContent = job.stage === "offcut" ? "Offcut removed: continue" : "Stock placed";
   $("#cutBtn").hidden = job.stage !== "slicer";
   $("#cutBtn").disabled = !state.program;
   $("#jobAbort").hidden = !job.running;
-  renderStock(job);
 }
 
-// ---------- stock size ----------
-const STOCK_IDS = { w: "#stockW", d: "#stockD", h: "#stockH" };
-let shownStock = null;
-const stockInputs = () => Object.fromEntries(Object.entries(STOCK_IDS).map(([k, id]) => [k, +$(id).value]));
-function stockDirty() {
-  const S = state.stock, v = stockInputs();
-  return !!S && Object.keys(STOCK_IDS).some(k => v[k] !== S[k]);
-}
-function renderStock(job) {
-  const S = state.stock;
-  if (!S) return;
-  const key = `${S.w}x${S.d}x${S.h}`;
-  const editing = Object.values(STOCK_IDS).some(id => document.activeElement === $(id));
-  if (key !== shownStock) {
-    if (!editing) for (const [k, id] of Object.entries(STOCK_IDS)) $(id).value = S[k];
-    shownStock = key;
-    updateSlicerHint();
-  }
-  const cutting = job.running && ["cutting", "offcut"].includes(job.stage);
-  for (const id of Object.values(STOCK_IDS)) $(id).disabled = cutting;
-  $("#stockSet").disabled = cutting || !stockDirty();
-}
-async function setStock() {
-  try {
-    await api("/api/stock", stockInputs());     // the server logs the new size
-  } catch (e) {
-    localLog("e", e.message);
-    const S = state.stock;                       // put the saved size back in the inputs
-    if (S) for (const [k, id] of Object.entries(STOCK_IDS)) $(id).value = S[k];
-    $("#stockSet").disabled = true;
-  }
-}
-async function updateSlicerHint() {
-  let m;
-  try { m = await api("/api/machine"); } catch { return; }
-  const S = m.stock, tol = m.placement_tol_in, safe = Math.min(S.w, S.d) - 2 * tol;
-  const fmt = v => +v.toFixed(2);
-  const reach = m.cut_height_in !== undefined
-    ? `in the top ~${fmt(m.cut_height_in)} in of the ${S.w} × ${S.d} × ${S.h} in stock (the wire can't reach the bottom ${fmt(S.h - m.cut_height_in)} in)`
-    : `in the ${S.w} × ${S.d} × ${S.h} in stock above the lowest wire`;
-  $("#slicerHint").textContent = `The part is placed ${reach} and centred on the plate. Its spin axis must be the model's Z axis. ` +
-    `The stock may sit up to ${tol} in off-centre, so ` +
-    (safe > 0 ? `parts up to ${fmt(safe)} in across are safe.` : `nothing is guaranteed to fit: use bigger stock.`);
-}
-for (const id of Object.values(STOCK_IDS)) {
-  $(id).addEventListener("input", () => { $("#stockSet").disabled = !stockDirty(); });
-  $(id).addEventListener("keydown", e => { if (e.key === "Enter" && stockDirty()) setStock(); });
-}
-$("#stockSet").onclick = setStock;
 function fmtDur(sec) {
   sec = Math.round(sec);
   const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
@@ -579,114 +452,6 @@ function progressText(job) {
   if (!p || !["cutting", "offcut"].includes(job.stage)) return "";
   return ` · pass ${p.pass}/${p.passes} · line ${p.line}/${p.lines} · ` +
          `${fmtDur(p.elapsed_s)} elapsed, ~${fmtDur(p.remaining_s)} of moves left`;
-}
-
-// ---------- slicer ----------
-const PASS_OPTIONS = [8, 10, 20, 25, 40, 50, 100, 200];
-let shownProgram = null;
-function initSlicer() {
-  const sel = $("#passes");
-  for (const n of PASS_OPTIONS) {
-    const o = document.createElement("option");
-    o.value = n; o.textContent = n;
-    if (n === 40) o.selected = true;
-    sel.appendChild(o);
-  }
-  const hint = () => { $("#passHint").textContent = `${(360 / sel.value).toFixed(1)}° each`; };
-  sel.addEventListener("change", hint); hint();
-  $("#fit").addEventListener("change", e => { $("#scale").disabled = e.target.checked; });
-  $("#sliceBtn").onclick = slice;
-  $("#gcodeBtn").onclick = () => $("#gcodeFile").click();
-  $("#gcodeFile").addEventListener("change", loadGcode);
-}
-async function upload(path, form, btn) {
-  btn.disabled = true;
-  const label = btn.textContent;
-  btn.textContent = "Working…";
-  try {
-    const r = await fetch(path, { method: "POST", body: form });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { plan: data.plan });
-    shownProgram = null;
-    localLog("i", `loaded ${data.program.name}`);
-  } catch (e) {
-    localLog("e", e.message);
-    renderStats(e.plan, e.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = label;
-  }
-}
-function slice() {
-  const f = $("#stlFile").files[0];
-  if (!f) return localLog("e", "choose an STL first");
-  const form = new FormData();
-  form.append("stl", f);
-  form.append("units", $("#units").value);
-  form.append("scale", $("#scale").value);
-  form.append("fit", $("#fit").checked ? "1" : "0");
-  form.append("passes", $("#passes").value);
-  form.append("kerf", $("#kerf").value);
-  form.append("offcut_pause", $("#offcut").checked ? "1" : "0");
-  upload("/api/slice", form, $("#sliceBtn"));
-}
-function loadGcode(e) {
-  const f = e.target.files[0];
-  if (!f) return;
-  const form = new FormData();
-  form.append("file", f);
-  upload("/api/gcode", form, $("#gcodeBtn"));
-  e.target.value = "";
-}
-
-function renderStats(p, error) {
-  const svg = $("#pv"), stats = $("#stats");
-  if (!p) {
-    svg.innerHTML = "";
-    stats.innerHTML = error ? `<span class="err"></span>` : `<span class="empty">Slice an STL or load a G-code file to see it here.</span>`;
-    if (error) stats.firstChild.textContent = error;
-    return;
-  }
-  // Preview in inches, seen along the wire: plate top at y = 0, stock above it (y up, so flip).
-  const st = p.stock || {}, size = st.size_in || [6, 6, 6];
-  const half = st.half_x_in || st.half_in || size[0] / 2, side = half * 2, H = size[2];
-  const cutH = st.cut_height_in || 4, base = H - cutH;
-  const vw = Math.max(4.2, half + 1.2), top = H + 0.2;
-  svg.setAttribute("viewBox", `${-vw} -0.6 ${2 * vw} ${top + 1.2}`);
-  const Y = y => (top - y).toFixed(3);
-  let g = `<rect x="${-half}" y="${Y(H)}" width="${side}" height="${H}" fill="#2a2f37" stroke="#48505c" stroke-width="0.03"/>`;
-  if (base > 0) g += `<rect x="${-half}" y="${Y(base)}" width="${side}" height="${base}" fill="#22262c"/>`;
-  g += `<line x1="${-vw}" x2="${vw}" y1="${Y(base)}" y2="${Y(base)}" stroke="#e0a33a" stroke-width="0.025" stroke-dasharray="0.12 0.08"/>`;
-  g += `<rect x="-2" y="${Y(0)}" width="4" height="0.25" fill="#48505c"/>`;
-  if (p.profile && p.profile.length) {
-    const right = p.profile.map(([h, r]) => `${r.toFixed(3)},${Y(base + h)}`);
-    const left = p.profile.slice().reverse().map(([h, r]) => `${(-r).toFixed(3)},${Y(base + h)}`);
-    g += `<polygon points="${right.concat(left).join(" ")}" fill="rgba(77,163,255,.35)" stroke="#4da3ff" stroke-width="0.03"/>`;
-  }
-  g += `<text x="${-vw + 0.1}" y="${Y(base) - 0.08}" font-size="0.28" fill="#e0a33a">lowest wire</text>`;
-  svg.innerHTML = g;
-
-  const rows = [];
-  if (p.height_in !== undefined) {
-    rows.push(`Part <b>${p.height_in.toFixed(2)} in</b> tall × <b>${p.diameter_in.toFixed(2)} in</b> across (scale ${(+p.scale).toFixed(3)})`);
-    rows.push(`<b>${p.passes}</b> passes of ${p.degrees_per_pass.toFixed(1)}°, kerf ${p.kerf_in} in`);
-  }
-  if (p.estimate_s) rows.push(`Estimated time <b>${fmtDur(p.estimate_s)}</b>`);
-  if (p.moves) rows.push(`${p.moves} moves, ${p.turns} plate turns, <b>${p.pauses}</b> offcut pauses`);
-  if (p.name) rows.push(`G-code: <b>${p.name}</b> (${p.lines} lines)`);
-  stats.innerHTML = rows.map(r => `<div>${r}</div>`).join("");
-  for (const w of (p.warnings || [])) {
-    const d = document.createElement("div"); d.className = "warn"; d.textContent = "⚠ " + w; stats.appendChild(d);
-  }
-  if (error) { const d = document.createElement("div"); d.className = "err"; d.textContent = error; stats.appendChild(d); }
-}
-function renderProgram() {
-  const p = state.program || null;
-  $("#dlLink").hidden = !p;
-  const key = p ? p.name + p.lines + (p.estimate_s || 0) : null;
-  if (key === shownProgram) return;
-  shownProgram = key;
-  if (p) renderStats(p);
 }
 
 const jobBusy = () => state.job && state.job.running && BUSY_STAGES.includes(state.job.stage);
@@ -757,9 +522,6 @@ function render() {
   }
   $("#rawSend").disabled = !state.connected;
   renderJob();
-  renderProgram();
-  const mi = $("#margin");
-  if (document.activeElement !== mi && state.margin !== undefined) mi.value = state.margin;
 }
 
 function fmtTime(t) {
@@ -769,7 +531,7 @@ function appendLog(kind, text, t = Date.now() / 1000) {
   const log = $("#log");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
   const div = document.createElement("div");
-  div.className = { "!": "e", ">": "i", "~": "s", e: "e", tx: "tx" }[kind] || "s";
+  div.className = { "!": "e", ">": "i", "~": "s", e: "e", tx: "tx", g: "g" }[kind] || "s";
   div.innerHTML = `<span class="t">${fmtTime(t)}</span>`;
   div.append(text);
   log.appendChild(div);
@@ -840,11 +602,6 @@ $("#cutBtn").onclick = () => {
     jobAction("cut");
 };
 $("#jobAbort").onclick = () => jobAction("abort");
-$("#margin").addEventListener("change", async e => {
-  const v = parseInt(e.target.value, 10);
-  try { await api("/api/margin", { steps: v }); }
-  catch (err) { localLog("e", err.message); e.target.value = state.margin; }
-});
 $("#enableBtn").onclick = () => send(`E ${state.status.en ? 0 : 1}`);
 $("#bannerClose").onclick = () => $("#banner").classList.remove("show");
 $("#portSel").addEventListener("focus", refreshPorts);
@@ -855,13 +612,6 @@ $("#connectBtn").onclick = async () => {
   } catch (e) { localLog("e", e.message); }
   refreshPorts();
 };
-$("#speed").value = speedPct;
-$("#speedVal").textContent = speedPct + "%";
-$("#speed").addEventListener("input", e => {
-  speedPct = +e.target.value;
-  $("#speedVal").textContent = speedPct + "%";
-  localStorage.setItem("cnc.speedPct", speedPct);
-});
 function sendRaw() {
   const inp = $("#rawCmd");
   const c = inp.value.trim();
@@ -894,8 +644,6 @@ window.addEventListener("blur", stopAllJogs);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopAllJogs(); });
 
 buildAxes();
-buildSettings();
-initSlicer();
 refreshPorts();
 poll();
 </script>
